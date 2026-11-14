@@ -802,3 +802,34 @@ php artisan serve
 ```
 
 Para a experiência completa do frontend, execute também `npm install` e `npm run build`. Consulte [`TASKS.md`](TASKS.md) para o roadmap técnico e o detalhamento das próximas integrações.
+
+## Atualização de produção
+
+O projeto utiliza PHP 8.3+, Laravel 13, MySQL/MariaDB, Vite e filas em banco. Para publicar com segurança:
+
+```bash
+composer install --no-dev --optimize-autoloader
+npm ci
+npm run build
+php artisan migrate --force
+php artisan storage:link
+php artisan optimize
+```
+
+Configure `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` com HTTPS, uma `APP_KEY` exclusiva e uma `JWT_SECRET` longa. Use um usuário MySQL próprio, nunca `root`, e mantenha `.env`, `storage` e o diretório raiz fora da área pública; o document root deve apontar para `public`.
+
+Configure o scheduler com Cron:
+
+```cron
+* * * * * cd /caminho/do/projeto && php artisan schedule:run >> /dev/null 2>&1
+```
+
+Quando houver jobs pendentes, mantenha um worker executando `php artisan queue:work`. Faça backups do banco e valide login, perfis, permissões por unidade e recuperação de senha após o deploy.
+
+### Estado técnico atual
+
+- API REST versionada em `/api/v1`, com JWT Bearer e documentação em `/api/docs`.
+- Auditoria do Composer sem vulnerabilidades conhecidas no momento da verificação.
+- Playwright disponível para testes de navegador: `npx playwright install chromium`.
+- Seed padrão cria a unidade **Matriz** e o administrador `admin@upsoluctions.com.br`; altere a senha inicial imediatamente.
+- Testes automatizados e validação manual de login executados localmente.

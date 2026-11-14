@@ -2,206 +2,359 @@ openapi: 3.0.3
 info:
   title: GymControl API
   version: 1.0.0
-  description: API REST versionada do GymControl com autenticacao JWT.
+  description: API REST versionada do GymControl. Os endpoints de negocio exigem JWT.
 servers:
   - url: /api/v1
 tags:
   - name: Autenticacao
+    description: Login, senha e verificacao de e-mail
+  - name: Dashboard
+    description: Indicadores dos paineis
+  - name: Cadastros
+    description: CRUD de usuarios e cadastros
   - name: Alunos
-  - name: Financeiro
+    description: Alunos, matriculas e vinculos
+  - name: Presenca
+    description: Frequencia
   - name: Treinos
+    description: Exercicios e fichas
+  - name: Avaliacoes
+    description: Avaliacoes fisicas
+  - name: Financeiro
+    description: Receitas, despesas e recibos
   - name: Comunicacao
+    description: Comunicados e mensagens
   - name: Notificacoes
+    description: Notificacoes
   - name: Relatorios
+    description: Relatorios e exportacoes
+  - name: Configuracoes
+    description: Configuracoes gerais
 paths:
   /auth/login:
     post:
       tags: [Autenticacao]
-      summary: Autentica um usuario e retorna um JWT
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/LoginRequest'}
-      responses:
-        '200':
-          description: Token emitido
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/LoginResponse'}
-        '422': {description: Credenciais invalidas}
+      summary: Autentica e retorna JWT
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LoginRequest'}}}}
+      responses: {'200': {description: Token e usuario, content: {application/json: {schema: {$ref: '#/components/schemas/LoginResponse'}}}}, '422': {description: Credenciais invalidas}}
+  /auth/forgot-password:
+    post:
+      tags: [Autenticacao]
+      summary: Solicita recuperacao de senha
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ForgotPasswordRequest'}}}}
+      responses: {'200': {description: Link enviado}}
+  /auth/reset-password:
+    post:
+      tags: [Autenticacao]
+      summary: Redefine senha
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ResetPasswordRequest'}}}}
+      responses: {'200': {description: Senha redefinida}}
   /auth/me:
-    get:
-      tags: [Autenticacao]
-      security: [{bearerAuth: []}]
-      summary: Retorna o usuario autenticado
-      responses: {'200': {description: Usuario autenticado}}
+    get: {tags: [Autenticacao], security: [{bearerAuth: []}], summary: Usuario autenticado, responses: {'200': {description: Usuario}}}
   /auth/logout:
-    post:
-      tags: [Autenticacao]
-      security: [{bearerAuth: []}]
-      summary: Encerra a sessao no cliente
-      responses: {'200': {description: Token descartado pelo cliente}}
+    post: {tags: [Autenticacao], security: [{bearerAuth: []}], summary: Encerra a sessao, responses: {'200': {description: Sessao encerrada}}}
+  /auth/password:
+    put: {tags: [Autenticacao], security: [{bearerAuth: []}], summary: Atualiza a senha, requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PasswordUpdateRequest'}}}}, responses: {'200': {description: Senha atualizada}}}
+  /auth/confirm-password:
+    post: {tags: [Autenticacao], security: [{bearerAuth: []}], summary: Confirma a senha, requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PasswordRequest'}}}}, responses: {'200': {description: Senha confirmada}}}
+  /auth/verification-status:
+    get: {tags: [Autenticacao], security: [{bearerAuth: []}], summary: Consulta verificacao de e-mail, responses: {'200': {description: Status}}}
+  /auth/verification-notification:
+    post: {tags: [Autenticacao], security: [{bearerAuth: []}], summary: Reenvia verificacao de e-mail, responses: {'200': {description: Notificacao enviada}}}
+  /auth/verify-email:
+    post: {tags: [Autenticacao], security: [{bearerAuth: []}], summary: Verifica o e-mail, requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/VerifyEmailRequest'}}}}, responses: {'200': {description: E-mail verificado}}}
+  /dashboard/summary:
+    get: {tags: [Dashboard], security: [{bearerAuth: []}], summary: Indicadores do painel, responses: {'200': {description: Resumo}}}
+  /profile:
+    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Consulta perfil, responses: {'200': {description: Perfil}}}
+    patch: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Edita perfil, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'200': {description: Perfil atualizado}}}
+    delete: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Remove perfil, responses: {'200': {description: Perfil removido}}}
+  /profile/avatar:
+    post: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Atualiza avatar, requestBody: {$ref: '#/components/requestBodies/Avatar'}, responses: {'200': {description: Avatar atualizado}}}
   /students:
-    get:
-      tags: [Alunos]
-      security: [{bearerAuth: []}]
-      summary: Lista alunos conforme o perfil e a unidade
-      parameters:
-        - {$ref: '#/components/parameters/Page'}
-        - {name: search, in: query, schema: {type: string}}
-      responses: {'200': {description: Lista paginada de alunos}}
+    get: {tags: [Alunos], security: [{bearerAuth: []}], summary: Lista alunos, parameters: [{$ref: '#/components/parameters/Page'}, {$ref: '#/components/parameters/Search'}], responses: {'200': {description: Lista paginada}}}
+    post: {tags: [Alunos], security: [{bearerAuth: []}], summary: Cadastra aluno, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'201': {description: Aluno criado}}}
+  /students/me:
+    get: {tags: [Alunos], security: [{bearerAuth: []}], summary: Aluno autenticado, responses: {'200': {description: Aluno}}}
+  /students/options:
+    get: {tags: [Alunos], security: [{bearerAuth: []}], summary: Opcoes de alunos, responses: {'200': {description: Opcoes}}}
   /students/{student}:
-    get:
-      tags: [Alunos]
-      security: [{bearerAuth: []}]
-      summary: Consulta um aluno autorizado
-      parameters:
-        - {$ref: '#/components/parameters/StudentId'}
-      responses:
-        '200': {description: Aluno}
-        '403': {description: Sem permissao}
-        '404': {description: Nao encontrado}
+    parameters: [{$ref: '#/components/parameters/StudentId'}]
+    get: {tags: [Alunos], security: [{bearerAuth: []}], summary: Consulta aluno, responses: {'200': {description: Aluno}}}
+    put: {tags: [Alunos], security: [{bearerAuth: []}], summary: Edita aluno, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'200': {description: Aluno atualizado}}}
+    delete: {tags: [Alunos], security: [{bearerAuth: []}], summary: Exclui aluno, responses: {'200': {description: Aluno excluido}}}
+  /students/{student}/enrollments:
+    parameters: [{$ref: '#/components/parameters/StudentId'}]
+    get: {tags: [Alunos], security: [{bearerAuth: []}], summary: Historico de matriculas, responses: {'200': {description: Historico}}}
+  /students/{student}/attendances:
+    parameters: [{$ref: '#/components/parameters/StudentId'}]
+    get: {tags: [Presenca], security: [{bearerAuth: []}], summary: Frequencia do aluno, responses: {'200': {description: Frequencia}}}
+  /students/{student}/assessments:
+    parameters: [{$ref: '#/components/parameters/StudentId'}]
+    get: {tags: [Avaliacoes], security: [{bearerAuth: []}], summary: Avaliacoes do aluno, responses: {'200': {description: Avaliacoes}}}
+  /students/{student}/assessments/comparison:
+    parameters: [{$ref: '#/components/parameters/StudentId'}]
+    get: {tags: [Avaliacoes], security: [{bearerAuth: []}], summary: Comparacao corporal, responses: {'200': {description: Comparacao}}}
+  /students/{student}/workout-plans:
+    parameters: [{$ref: '#/components/parameters/StudentId'}]
+    get: {tags: [Treinos], security: [{bearerAuth: []}], summary: Historico de fichas, responses: {'200': {description: Fichas}}}
   /units:
-    get:
-      tags: [Cadastros]
-      security: [{bearerAuth: []}]
-      summary: Lista unidades disponiveis para o perfil
-      responses: {'200': {description: Lista paginada de unidades}}
-  /users:
-    get:
-      tags: [Cadastros]
-      security: [{bearerAuth: []}]
-      summary: Lista usuarios para administradores
-      responses: {'200': {description: Lista paginada de usuarios}}
+    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Lista unidades, responses: {'200': {description: Unidades}}}
+    post: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Cadastra unidade, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'201': {description: Unidade criada}}}
+  /units/{unit}:
+    parameters: [{$ref: '#/components/parameters/UnitId'}]
+    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Consulta unidade, responses: {'200': {description: Unidade}}}
+    put: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Edita unidade, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'200': {description: Unidade atualizada}}}
+    delete: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Exclui unidade, responses: {'200': {description: Unidade excluida}}}
   /plans:
-    get:
-      tags: [Cadastros]
-      security: [{bearerAuth: []}]
-      summary: Lista planos ativos
-      responses: {'200': {description: Lista paginada de planos}}
+    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Lista planos, responses: {'200': {description: Planos}}}
+    post: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Cadastra plano, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'201': {description: Plano criado}}}
+  /plans/{plan}:
+    parameters: [{$ref: '#/components/parameters/PlanId'}]
+    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Consulta plano, responses: {'200': {description: Plano}}}
+    put: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Edita plano, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'200': {description: Plano atualizado}}}
+    delete: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Exclui plano, responses: {'200': {description: Plano excluido}}}
   /enrollments:
-    get:
-      tags: [Cadastros]
-      security: [{bearerAuth: []}]
-      summary: Lista matriculas conforme o perfil
-      responses: {'200': {description: Lista paginada de matriculas}}
+    get: {tags: [Alunos], security: [{bearerAuth: []}], summary: Lista matriculas, responses: {'200': {description: Matriculas}}}
+    post: {tags: [Alunos], security: [{bearerAuth: []}], summary: Cadastra matricula, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'201': {description: Matricula criada}}}
+  /enrollments/options:
+    get: {tags: [Alunos], security: [{bearerAuth: []}], summary: Opcoes de matricula, responses: {'200': {description: Opcoes}}}
+  /enrollments/{enrollment}:
+    parameters: [{$ref: '#/components/parameters/EnrollmentId'}]
+    get: {tags: [Alunos], security: [{bearerAuth: []}], summary: Consulta matricula, responses: {'200': {description: Matricula}}}
+    put: {tags: [Alunos], security: [{bearerAuth: []}], summary: Edita matricula, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'200': {description: Matricula atualizada}}}
+  /enrollments/{enrollment}/cancel:
+    parameters: [{$ref: '#/components/parameters/EnrollmentId'}]
+    post: {tags: [Alunos], security: [{bearerAuth: []}], summary: Cancela matricula, responses: {'200': {description: Matricula cancelada}}}
+  /teachers:
+    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Lista instrutores, responses: {'200': {description: Instrutores}}}
+    post: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Cadastra instrutor, requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TeacherRequest'}}}}, responses: {'201': {description: Instrutor criado}}}
+  /teachers/options:
+    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Opcoes de instrutores, responses: {'200': {description: Opcoes}}}
+  /teachers/{teacher}:
+    parameters: [{$ref: '#/components/parameters/TeacherId'}]
+    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Consulta instrutor, responses: {'200': {description: Instrutor}}}
+    put: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Edita instrutor, requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TeacherRequest'}}}}, responses: {'200': {description: Instrutor atualizado}}}
+    delete: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Exclui instrutor, responses: {'200': {description: Instrutor excluido}}}
+  /teachers/{teacher}/students:
+    parameters: [{$ref: '#/components/parameters/TeacherId'}]
+    get: {tags: [Alunos], security: [{bearerAuth: []}], summary: Alunos do instrutor, responses: {'200': {description: Alunos vinculados}}}
+  /me/teacher-students:
+    get: {tags: [Alunos], security: [{bearerAuth: []}], summary: Alunos do instrutor autenticado, responses: {'200': {description: Alunos vinculados}}}
+  /employees:
+    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Lista funcionarios, responses: {'200': {description: Funcionarios}}}
+    post: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Cadastra funcionario, requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/EmployeeRequest'}}}}, responses: {'201': {description: Funcionario criado}}}
+  /employees/options:
+    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Opcoes de funcionarios, responses: {'200': {description: Opcoes}}}
+  /employees/{employee}:
+    parameters: [{$ref: '#/components/parameters/EmployeeId'}]
+    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Consulta funcionario, responses: {'200': {description: Funcionario}}}
+    put: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Edita funcionario, requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/EmployeeRequest'}}}}, responses: {'200': {description: Funcionario atualizado}}}
+    delete: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Exclui funcionario, responses: {'200': {description: Funcionario excluido}}}
+  /users:
+    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Lista usuarios, responses: {'200': {description: Usuarios}}}
+    post: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Cadastra usuario, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'201': {description: Usuario criado}}}
+  /users/options:
+    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Opcoes de usuarios, responses: {'200': {description: Opcoes}}}
+  /users/{user}:
+    parameters: [{$ref: '#/components/parameters/UserId'}]
+    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Consulta usuario, responses: {'200': {description: Usuario}}}
+    put: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Edita usuario, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'200': {description: Usuario atualizado}}}
+    delete: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Exclui usuario, responses: {'200': {description: Usuario excluido}}}
   /attendances:
-    get:
-      tags: [Presenca]
-      security: [{bearerAuth: []}]
-      summary: Lista registros de presenca conforme o perfil
-      responses: {'200': {description: Lista paginada de presencas}}
+    get: {tags: [Presenca], security: [{bearerAuth: []}], summary: Lista presencas, responses: {'200': {description: Presencas}}}
+    post: {tags: [Presenca], security: [{bearerAuth: []}], summary: Registra presenca, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'201': {description: Presenca criada}}}
+  /attendances/options:
+    get: {tags: [Presenca], security: [{bearerAuth: []}], summary: Opcoes de presenca, responses: {'200': {description: Opcoes}}}
+  /attendances/student:
+    post: {tags: [Presenca], security: [{bearerAuth: []}], summary: Registra presenca do aluno, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'201': {description: Presenca criada}}}
   /assessments:
-    get:
-      tags: [Treinos]
-      security: [{bearerAuth: []}]
-      summary: Lista avaliacoes fisicas conforme o perfil
-      responses: {'200': {description: Lista paginada de avaliacoes}}
+    get: {tags: [Avaliacoes], security: [{bearerAuth: []}], summary: Lista avaliacoes, responses: {'200': {description: Avaliacoes}}}
+    post: {tags: [Avaliacoes], security: [{bearerAuth: []}], summary: Cadastra avaliacao, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'201': {description: Avaliacao criada}}}
+  /assessments/options:
+    get: {tags: [Avaliacoes], security: [{bearerAuth: []}], summary: Opcoes de avaliacao, responses: {'200': {description: Opcoes}}}
   /exercises:
-    get:
-      tags: [Treinos]
-      security: [{bearerAuth: []}]
-      summary: Lista exercicios ativos
-      responses: {'200': {description: Lista paginada de exercicios}}
-  /financial-transactions:
-    get:
-      tags: [Financeiro]
-      security: [{bearerAuth: []}]
-      summary: Lista lancamentos financeiros
-      parameters:
-        - {$ref: '#/components/parameters/Page'}
-        - {name: status, in: query, schema: {type: string}}
-        - {name: type, in: query, schema: {type: string, enum: [income, expense]}}
-      responses: {'200': {description: Lista paginada de lancamentos}}
+    get: {tags: [Treinos], security: [{bearerAuth: []}], summary: Lista exercicios, responses: {'200': {description: Exercicios}}}
+    post: {tags: [Treinos], security: [{bearerAuth: []}], summary: Cadastra exercicio, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'201': {description: Exercicio criado}}}
+  /exercises/{exercise}:
+    parameters: [{$ref: '#/components/parameters/ExerciseId'}]
+    get: {tags: [Treinos], security: [{bearerAuth: []}], summary: Consulta exercicio, responses: {'200': {description: Exercicio}}}
+    post: {tags: [Treinos], security: [{bearerAuth: []}], summary: Edita exercicio, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'200': {description: Exercicio atualizado}}}
+    delete: {tags: [Treinos], security: [{bearerAuth: []}], summary: Exclui exercicio, responses: {'200': {description: Exercicio excluido}}}
   /workout-plans:
-    get:
-      tags: [Treinos]
-      security: [{bearerAuth: []}]
-      summary: Lista fichas de treino autorizadas
-      responses: {'200': {description: Lista paginada de fichas}}
+    get: {tags: [Treinos], security: [{bearerAuth: []}], summary: Lista fichas, responses: {'200': {description: Fichas}}}
+    post: {tags: [Treinos], security: [{bearerAuth: []}], summary: Cadastra ficha, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'201': {description: Ficha criada}}}
+  /workout-plans/options:
+    get: {tags: [Treinos], security: [{bearerAuth: []}], summary: Opcoes de fichas, responses: {'200': {description: Opcoes}}}
+  /workout-plans/{workoutPlan}:
+    parameters: [{$ref: '#/components/parameters/WorkoutPlanId'}]
+    get: {tags: [Treinos], security: [{bearerAuth: []}], summary: Consulta ficha, responses: {'200': {description: Ficha}}}
+  /workout-plans/{workoutPlan}/cancel:
+    parameters: [{$ref: '#/components/parameters/WorkoutPlanId'}]
+    post: {tags: [Treinos], security: [{bearerAuth: []}], summary: Cancela ficha, responses: {'200': {description: Ficha cancelada}}}
+  /financial-transactions:
+    get: {tags: [Financeiro], security: [{bearerAuth: []}], summary: Lista lancamentos, parameters: [{$ref: '#/components/parameters/Page'}, {name: status, in: query, schema: {type: string}}, {name: type, in: query, schema: {type: string, enum: [income, expense]}}], responses: {'200': {description: Lancamentos}}}
+    post: {tags: [Financeiro], security: [{bearerAuth: []}], summary: Cadastra lancamento, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'201': {description: Lancamento criado}}}
+  /financial-transactions/options:
+    get: {tags: [Financeiro], security: [{bearerAuth: []}], summary: Opcoes financeiras, responses: {'200': {description: Opcoes}}}
+  /financial-transactions/cash-flow:
+    get: {tags: [Financeiro], security: [{bearerAuth: []}], summary: Fluxo de caixa, responses: {'200': {description: Fluxo de caixa}}}
+  /financial-transactions/{financial}:
+    parameters: [{$ref: '#/components/parameters/FinancialId'}]
+    get: {tags: [Financeiro], security: [{bearerAuth: []}], summary: Consulta lancamento, responses: {'200': {description: Lancamento}}}
+    put: {tags: [Financeiro], security: [{bearerAuth: []}], summary: Edita lancamento, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'200': {description: Lancamento atualizado}}}
+    delete: {tags: [Financeiro], security: [{bearerAuth: []}], summary: Exclui lancamento, responses: {'200': {description: Lancamento excluido}}}
+  /financial-transactions/{financial}/pay:
+    parameters: [{$ref: '#/components/parameters/FinancialId'}]
+    post: {tags: [Financeiro], security: [{bearerAuth: []}], summary: Registra recebimento ou pagamento, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'200': {description: Pagamento registrado}}}
+  /financial-transactions/{financial}/reverse:
+    parameters: [{$ref: '#/components/parameters/FinancialId'}]
+    post: {tags: [Financeiro], security: [{bearerAuth: []}], summary: Estorna lancamento, responses: {'200': {description: Estorno registrado}}}
+  /financial-transactions/{financial}/audit:
+    parameters: [{$ref: '#/components/parameters/FinancialId'}]
+    get: {tags: [Financeiro], security: [{bearerAuth: []}], summary: Auditoria do lancamento, responses: {'200': {description: Auditoria}}}
+  /financial-transactions/{financial}/receipt:
+    parameters: [{$ref: '#/components/parameters/FinancialId'}]
+    get: {tags: [Financeiro], security: [{bearerAuth: []}], summary: Gera recibo PDF, parameters: [{name: format, in: query, schema: {type: string, enum: [a4, thermal_80mm], default: a4}}], responses: {'200': {description: Recibo PDF, content: {application/pdf: {schema: {type: string, format: binary}}}}}}
   /announcements:
-    get:
-      tags: [Comunicacao]
-      security: [{bearerAuth: []}]
-      summary: Lista comunicados visiveis ao usuario
-      responses: {'200': {description: Lista paginada de comunicados}}
+    get: {tags: [Comunicacao], security: [{bearerAuth: []}], summary: Lista comunicados, responses: {'200': {description: Comunicados}}}
+    post: {tags: [Comunicacao], security: [{bearerAuth: []}], summary: Cadastra comunicado, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'201': {description: Comunicado criado}}}
+  /announcements/options:
+    get: {tags: [Comunicacao], security: [{bearerAuth: []}], summary: Opcoes de comunicados, responses: {'200': {description: Opcoes}}}
   /announcements/{announcement}:
-    get:
-      tags: [Comunicacao]
-      security: [{bearerAuth: []}]
-      summary: Consulta um comunicado
-      parameters:
-        - {$ref: '#/components/parameters/AnnouncementId'}
-      responses: {'200': {description: Comunicado}}
+    parameters: [{$ref: '#/components/parameters/AnnouncementId'}]
+    get: {tags: [Comunicacao], security: [{bearerAuth: []}], summary: Consulta comunicado, responses: {'200': {description: Comunicado}}}
+    put: {tags: [Comunicacao], security: [{bearerAuth: []}], summary: Edita comunicado, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'200': {description: Comunicado atualizado}}}
+    delete: {tags: [Comunicacao], security: [{bearerAuth: []}], summary: Exclui comunicado, responses: {'200': {description: Comunicado excluido}}}
+  /announcements/{announcement}/read:
+    parameters: [{$ref: '#/components/parameters/AnnouncementId'}]
+    post: {tags: [Comunicacao], security: [{bearerAuth: []}], summary: Marca comunicado como lido individualmente, responses: {'200': {description: Leitura registrada}}}
   /messages:
-    get:
-      tags: [Comunicacao]
-      security: [{bearerAuth: []}]
-      summary: Lista mensagens visiveis ao usuario
-      responses: {'200': {description: Lista paginada de mensagens}}
+    get: {tags: [Comunicacao], security: [{bearerAuth: []}], summary: Lista mensagens, responses: {'200': {description: Mensagens}}}
+    post: {tags: [Comunicacao], security: [{bearerAuth: []}], summary: Envia mensagem, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'201': {description: Mensagem enviada}}}
+  /messages/recipients:
+    get: {tags: [Comunicacao], security: [{bearerAuth: []}], summary: Destinatarios permitidos, responses: {'200': {description: Destinatarios}}}
   /messages/{message}:
-    get:
-      tags: [Comunicacao]
-      security: [{bearerAuth: []}]
-      summary: Consulta uma mensagem
-      parameters:
-        - {$ref: '#/components/parameters/MessageId'}
-      responses: {'200': {description: Mensagem}}
+    parameters: [{$ref: '#/components/parameters/MessageId'}]
+    get: {tags: [Comunicacao], security: [{bearerAuth: []}], summary: Consulta mensagem, responses: {'200': {description: Mensagem}}}
+  /messages/{message}/reply:
+    parameters: [{$ref: '#/components/parameters/MessageId'}]
+    post: {tags: [Comunicacao], security: [{bearerAuth: []}], summary: Responde mensagem, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'201': {description: Resposta enviada}}}
+  /messages/{message}/read:
+    parameters: [{$ref: '#/components/parameters/MessageId'}]
+    post: {tags: [Comunicacao], security: [{bearerAuth: []}], summary: Marca mensagem como lida, responses: {'200': {description: Leitura registrada}}}
   /notifications:
-    get:
-      tags: [Notificacoes]
-      security: [{bearerAuth: []}]
-      summary: Lista notificacoes do usuario
-      responses: {'200': {description: Lista paginada de notificacoes}}
+    get: {tags: [Notificacoes], security: [{bearerAuth: []}], summary: Lista notificacoes, responses: {'200': {description: Notificacoes}}}
   /notifications/{notification}/read:
-    post:
-      tags: [Notificacoes]
-      security: [{bearerAuth: []}]
-      summary: Marca uma notificacao como lida
-      parameters:
-        - {$ref: '#/components/parameters/NotificationId'}
-      responses: {'200': {description: Notificacao marcada como lida}}
+    parameters: [{$ref: '#/components/parameters/NotificationId'}]
+    post: {tags: [Notificacoes], security: [{bearerAuth: []}], summary: Marca notificacao como lida, responses: {'200': {description: Leitura registrada}}}
+  /reports:
+    get: {tags: [Relatorios], security: [{bearerAuth: []}], summary: Consulta relatorio, parameters: [{$ref: '#/components/parameters/ReportFilters'}], responses: {'200': {description: Dados do relatorio}}}
   /reports/summary:
-    get:
-      tags: [Relatorios]
-      security: [{bearerAuth: []}]
-      summary: Retorna resumo financeiro e de alunos
-      parameters:
-        - {name: from, in: query, schema: {type: string, format: date}}
-        - {name: to, in: query, schema: {type: string, format: date}}
-      responses: {'200': {description: Resumo do periodo}}
+    get: {tags: [Relatorios], security: [{bearerAuth: []}], summary: Resumo de indicadores, parameters: [{$ref: '#/components/parameters/ReportFilters'}], responses: {'200': {description: Resumo}}}
+  /reports/export:
+    get: {tags: [Relatorios], security: [{bearerAuth: []}], summary: Exporta relatorio, parameters: [{$ref: '#/components/parameters/ReportFilters'}, {name: format, in: query, schema: {type: string, enum: [csv, xlsx, pdf]}}], responses: {'200': {description: Arquivo exportado, content: {application/octet-stream: {schema: {type: string, format: binary}}}}}}
+  /reports/excel:
+    get: {tags: [Relatorios], security: [{bearerAuth: []}], summary: Exporta Excel, parameters: [{$ref: '#/components/parameters/ReportFilters'}], responses: {'200': {description: Planilha Excel, content: {application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: {schema: {type: string, format: binary}}}}}}
+  /reports/pdf:
+    get: {tags: [Relatorios], security: [{bearerAuth: []}], summary: Exporta PDF, parameters: [{$ref: '#/components/parameters/ReportFilters'}], responses: {'200': {description: Relatorio PDF, content: {application/pdf: {schema: {type: string, format: binary}}}}}}
+  /settings:
+    get: {tags: [Configuracoes], security: [{bearerAuth: []}], summary: Consulta configuracoes gerais, responses: {'200': {description: Configuracoes}}}
+    put: {tags: [Configuracoes], security: [{bearerAuth: []}], summary: Atualiza configuracoes gerais, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'200': {description: Configuracoes atualizadas}}}
+    post: {tags: [Configuracoes], security: [{bearerAuth: []}], summary: Atualiza configuracoes gerais, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'200': {description: Configuracoes atualizadas}}}
+  /settings/theme:
+    get: {tags: [Configuracoes], security: [{bearerAuth: []}], summary: Consulta tema visual, responses: {'200': {description: Tema}}}
 components:
   securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-      bearerFormat: JWT
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  requestBodies:
+    JsonData:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/GenericRequest'}
+    Avatar:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            required: [avatar]
+            properties: {avatar: {type: string, format: binary}}
   parameters:
     Page: {name: page, in: query, schema: {type: integer, minimum: 1}}
+    Search: {name: search, in: query, schema: {type: string}}
     StudentId: {name: student, in: path, required: true, schema: {type: integer}}
+    UnitId: {name: unit, in: path, required: true, schema: {type: integer}}
+    PlanId: {name: plan, in: path, required: true, schema: {type: integer}}
+    EnrollmentId: {name: enrollment, in: path, required: true, schema: {type: integer}}
+    TeacherId: {name: teacher, in: path, required: true, schema: {type: integer}}
+    EmployeeId: {name: employee, in: path, required: true, schema: {type: integer}}
+    UserId: {name: user, in: path, required: true, schema: {type: integer}}
+    ExerciseId: {name: exercise, in: path, required: true, schema: {type: integer}}
+    WorkoutPlanId: {name: workoutPlan, in: path, required: true, schema: {type: integer}}
+    FinancialId: {name: financial, in: path, required: true, schema: {type: integer}}
     AnnouncementId: {name: announcement, in: path, required: true, schema: {type: integer}}
     MessageId: {name: message, in: path, required: true, schema: {type: integer}}
     NotificationId: {name: notification, in: path, required: true, schema: {type: string, format: uuid}}
+    ReportFilters: {name: from, in: query, schema: {type: string, format: date}, description: 'Use tambem to, report e unit_id conforme o relatorio'}
   schemas:
+    GenericRequest: {type: object, additionalProperties: true, description: Campos variam conforme o recurso}
     LoginRequest:
       type: object
       required: [email, password]
-      properties:
-        email: {type: string, format: email}
-        password: {type: string, format: password}
+      properties: {email: {type: string, format: email}, password: {type: string, format: password}}
     LoginResponse:
       type: object
-      properties:
-        token: {type: string}
-        token_type: {type: string, example: Bearer}
-        expires_in: {type: integer, example: 3600}
-        user: {$ref: '#/components/schemas/User'}
+      properties: {token: {type: string}, token_type: {type: string, example: Bearer}, expires_in: {type: integer}, user: {$ref: '#/components/schemas/User'}}
     User:
       type: object
+      properties: {id: {type: integer}, name: {type: string}, email: {type: string, format: email}, unit_id: {type: integer, nullable: true}, role: {type: string}, active: {type: boolean}}
+    ForgotPasswordRequest: {type: object, required: [email], properties: {email: {type: string, format: email}}}
+    ResetPasswordRequest:
+      type: object
+      required: [token, email, password, password_confirmation]
+      properties: {token: {type: string}, email: {type: string, format: email}, password: {type: string, format: password}, password_confirmation: {type: string, format: password}}
+    PasswordRequest: {type: object, required: [password], properties: {password: {type: string, format: password}}}
+    PasswordUpdateRequest:
+      type: object
+      required: [current_password, password, password_confirmation]
+      properties: {current_password: {type: string, format: password}, password: {type: string, format: password}, password_confirmation: {type: string, format: password}}
+    VerifyEmailRequest: {type: object, required: [id, hash], properties: {id: {type: integer}, hash: {type: string}}}
+    TeacherRequest:
+      type: object
+      required: [name, email, unit_id, cpf, birth_date, phone]
       properties:
-        id: {type: integer}
-        name: {type: string}
+        name: {type: string, maxLength: 255}
         email: {type: string, format: email}
-        role: {type: string}
-        active: {type: boolean}
+        unit_id: {type: integer}
+        cpf: {type: string, description: CPF com ou sem pontuacao}
+        birth_date: {type: string, format: date}
+        phone: {type: string}
+        gender: {type: string, nullable: true}
+        address: {type: string, nullable: true}
+        number: {type: string, nullable: true}
+        neighborhood: {type: string, nullable: true}
+        city: {type: string, nullable: true}
+        state: {type: string, minLength: 2, maxLength: 2, nullable: true}
+        zip_code: {type: string, nullable: true}
+        notes: {type: string, nullable: true}
+        active: {type: boolean, default: true}
+    EmployeeRequest:
+      type: object
+      required: [name, email, role, unit_id]
+      properties:
+        name: {type: string, maxLength: 255}
+        email: {type: string, format: email}
+        role: {type: string, enum: [admin, manager, financial]}
+        unit_id: {type: integer}
+        cpf: {type: string, nullable: true, description: CPF com ou sem pontuacao}
+        phone: {type: string, nullable: true}
+        gender: {type: string, nullable: true}
+        address: {type: string, nullable: true}
+        number: {type: string, nullable: true}
+        neighborhood: {type: string, nullable: true}
+        city: {type: string, nullable: true}
+        state: {type: string, minLength: 2, maxLength: 2, nullable: true}
+        zip_code: {type: string, nullable: true}
+        active: {type: boolean, default: true}

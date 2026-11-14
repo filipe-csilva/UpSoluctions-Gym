@@ -47,8 +47,8 @@
 </head>
 <body onload="window.print()">
     <div class="receipt-toolbar">
-        <a href="{{ route('financial.receipt', ['financial' => $transaction, 'format' => 'a4']) }}">Imprimir A4</a>
-        <a href="{{ route('financial.receipt', ['financial' => $transaction, 'format' => '80mm']) }}" class="secondary">Imprimir bobina 80 mm</a>
+        <a href="{{ route('financial.receipt', ['financial' => $transaction->id, 'format' => 'a4']) }}">Imprimir A4</a>
+        <a href="{{ route('financial.receipt', ['financial' => $transaction->id, 'format' => '80mm']) }}" class="secondary">Imprimir bobina 80 mm</a>
         <button type="button" onclick="closeReceipt()">Fechar</button>
     </div>
     <main class="receipt">

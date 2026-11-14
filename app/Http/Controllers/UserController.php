@@ -3,82 +3,81 @@
 namespace App\Http\Controllers;
 
 use App\Enums\UserRole;
-use App\Http\Requests\StoreUserRequest;
-use App\Http\Requests\UpdateUserRequest;
-use App\Models\ActivityLog;
-use App\Models\Unit;
-use App\Models\User;
+use App\Services\ApiWebClient;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Fluent;
 use Illuminate\View\View;
 
 class UserController extends Controller
 {
+    public function __construct(private readonly ApiWebClient $api) {}
+
     public function index(Request $request): View
     {
-        $users = User::query()->with('unit')
-            ->when($request->filled('search'), function ($query) use ($request): void {
-                $search = $request->string('search')->toString();
-                $query->where(fn ($userQuery) => $userQuery->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"));
-            })
-            ->when($request->filled('role'), fn ($query) => $query->where('role', $request->string('role')->toString()))
-            ->latest()->paginate(20)->withQueryString();
+        $payload = $this->api->get($request, '/users', $request->only(['search', 'role', 'page']));
+        $items = collect($payload['data'] ?? [])->map(fn (array $item): Fluent => $this->user($item));
+        $meta = $payload['meta'] ?? [];
 
-        return view('users.index', compact('users'));
+        return view('users.index', ['users' => new LengthAwarePaginator($items, (int) ($meta['total'] ?? $items->count()), (int) ($meta['per_page'] ?? 20), (int) ($meta['current_page'] ?? 1), ['path' => LengthAwarePaginator::resolveCurrentPath()])]);
     }
 
-    public function create(): View
+    public function create(Request $request): View
     {
-        return view('users.create', ['units' => Unit::query()->where('active', true)->orderBy('name')->get(), 'roles' => UserRole::cases()]);
+        return view('users.create', ['units' => $this->units($request), 'roles' => UserRole::cases()]);
     }
 
-    public function store(StoreUserRequest $request): RedirectResponse
+    public function store(Request $request): RedirectResponse
     {
-        $data = $request->validated();
-        $user = User::create([
-            ...collect($data)->except('password_confirmation')->all(),
-            'password' => Hash::make($data['password']),
-            'role' => UserRole::from($data['role']),
-            'active' => (bool) ($data['active'] ?? true),
-        ]);
-        ActivityLog::record('created', $user, 'Usuário cadastrado pelo administrador.');
+        $this->api->send($request, 'POST', '/users', $request->only(['name', 'email', 'role', 'unit_id', 'password', 'password_confirmation', 'active']));
 
         return redirect()->route('users.index')->with('success', 'Usuário cadastrado com sucesso.');
     }
 
-    public function show(User $user): View
+    public function show(Request $request, int $user): View
     {
-        return view('users.show', compact('user'));
+        return view('users.show', ['user' => $this->user($this->api->get($request, '/users/'.$user)['data'] ?? [])]);
     }
 
-    public function edit(User $user): View
+    public function edit(Request $request, int $user): View
     {
-        return view('users.edit', ['user' => $user, 'units' => Unit::query()->where('active', true)->orderBy('name')->get(), 'roles' => UserRole::cases()]);
+        return view('users.edit', ['user' => $this->user($this->api->get($request, '/users/'.$user)['data'] ?? []), 'units' => $this->units($request), 'roles' => UserRole::cases()]);
     }
 
-    public function update(UpdateUserRequest $request, User $user): RedirectResponse
+    public function update(Request $request, int $user): RedirectResponse
     {
-        $data = $request->validated();
-        $attributes = collect($data)->except(['password', 'password_confirmation'])->all();
-        if (! empty($data['password'])) {
-            $attributes['password'] = Hash::make($data['password']);
-        }
-        $attributes['role'] = UserRole::from($data['role']);
-        $attributes['active'] = (bool) ($data['active'] ?? false);
-        $user->update($attributes);
-        ActivityLog::record('updated', $user, 'Usuário atualizado pelo administrador.');
+        $this->api->send($request, 'PUT', '/users/'.$user, $request->only(['name', 'email', 'role', 'unit_id', 'password', 'password_confirmation', 'active']));
 
-        return redirect()->route('users.show', $user)->with('success', 'Usuário atualizado com sucesso.');
+        return redirect()->route('users.show', ['user' => $user])->with('success', 'Usuário atualizado com sucesso.');
     }
 
-    public function destroy(User $user): RedirectResponse
+    public function destroy(Request $request, int $user): RedirectResponse
     {
-        abort_if(request()->user()->is($user), 403, 'O administrador atual não pode excluir o próprio usuário.');
-        $user->update(['active' => false]);
-        $user->delete();
-        ActivityLog::record('deleted', $user, 'Usuário excluído logicamente.');
+        $this->api->send($request, 'DELETE', '/users/'.$user);
 
         return redirect()->route('users.index')->with('success', 'Usuário excluído com sucesso.');
+    }
+
+    /** @return list<Fluent> */
+    private function units(Request $request): array
+    {
+        return array_map(static fn (array $unit): Fluent => new Fluent($unit), $this->api->get($request, '/units')['data'] ?? []);
+    }
+
+    /** @param array<string, mixed> $item */
+    private function user(array $item): Fluent
+    {
+        $user = new class($item) extends Fluent
+        {
+            public function __toString(): string
+            {
+                return (string) $this->id;
+            }
+        };
+        $user->role = isset($item['role']) ? UserRole::tryFrom($item['role']) : null;
+        $user->unit = isset($item['unit']) && is_array($item['unit']) ? new Fluent($item['unit']) : null;
+
+        return $user;
     }
 }

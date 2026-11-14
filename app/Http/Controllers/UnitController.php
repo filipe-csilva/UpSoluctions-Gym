@@ -4,80 +4,70 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreUnitRequest;
 use App\Http\Requests\UpdateUnitRequest;
-use App\Models\ActivityLog;
-use App\Models\Unit;
+use App\Services\ApiWebClient;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Fluent;
 use Illuminate\View\View;
 
 class UnitController extends Controller
 {
     public function index(Request $request): View
     {
-        $units = Unit::query()
-            ->withCount('users')
-            ->when($request->filled('search'), function ($query) use ($request): void {
-                $search = $request->string('search')->toString();
-                $query->where(function ($unitQuery) use ($search): void {
-                    $unitQuery->where('name', 'like', "%{$search}%")
-                        ->orWhere('code', 'like', "%{$search}%")
-                        ->orWhere('city', 'like', "%{$search}%");
-                });
-            })
-            ->when($request->filled('active'), function ($query) use ($request): void {
-                $query->where('active', $request->boolean('active'));
-            })
-            ->orderBy('name')
-            ->paginate(15)
-            ->withQueryString();
+        $payload = app(ApiWebClient::class)->get($request, '/units', $request->only(['search', 'active', 'page']));
+        $items = collect($payload['data'] ?? [])->map(static fn (array $item): Fluent => new Fluent($item));
+        $meta = $payload['meta'] ?? [];
+        $units = new LengthAwarePaginator(
+            $items,
+            (int) ($meta['total'] ?? $items->count()),
+            (int) ($meta['per_page'] ?? 30),
+            (int) ($meta['current_page'] ?? 1),
+            ['path' => LengthAwarePaginator::resolveCurrentPath()],
+        );
 
         return view('units.index', compact('units'));
     }
 
     public function create(): View
     {
-        return view('units.create', ['unit' => new Unit]);
+        return view('units.create', ['unit' => new Fluent(['active' => true])]);
     }
 
     public function store(StoreUnitRequest $request): RedirectResponse
     {
-        $validated = $request->validated();
-        $unit = Unit::create($validated);
-        ActivityLog::record('created', $unit, 'Unidade criada.', ['attributes' => $unit->only(['name', 'code'])]);
+        $payload = app(ApiWebClient::class)->send($request, 'POST', '/units', $request->validated());
+        $id = $payload['data']['id'] ?? null;
 
-        return redirect()->route('units.index')->with('success', 'Unidade cadastrada com sucesso.');
+        return redirect()->route('units.show', ['unit' => $id])->with('success', 'Unidade cadastrada com sucesso.');
     }
 
-    public function show(Unit $unit): View
+    public function show(Request $request, int $unit): View
     {
-        $unit->loadCount('users');
+        $payload = app(ApiWebClient::class)->get($request, '/units/'.$unit);
+        $unit = new Fluent($payload['data'] ?? []);
 
         return view('units.show', compact('unit'));
     }
 
-    public function edit(Unit $unit): View
+    public function edit(Request $request, int $unit): View
     {
+        $payload = app(ApiWebClient::class)->get($request, '/units/'.$unit);
+        $unit = new Fluent($payload['data'] ?? []);
+
         return view('units.edit', compact('unit'));
     }
 
-    public function update(UpdateUnitRequest $request, Unit $unit): RedirectResponse
+    public function update(UpdateUnitRequest $request, int $unit): RedirectResponse
     {
-        $before = $unit->only(['name', 'code', 'active']);
-        $unit->update($request->validated());
-        ActivityLog::record('updated', $unit, 'Unidade atualizada.', ['before' => $before, 'after' => $unit->only(['name', 'code', 'active'])]);
+        app(ApiWebClient::class)->send($request, 'PUT', '/units/'.$unit, $request->validated());
 
-        return redirect()->route('units.show', $unit)->with('success', 'Unidade atualizada com sucesso.');
+        return redirect()->route('units.show', ['unit' => $unit])->with('success', 'Unidade atualizada com sucesso.');
     }
 
-    public function destroy(Unit $unit): RedirectResponse
+    public function destroy(Request $request, int $unit): RedirectResponse
     {
-        if ($unit->users()->exists() || $unit->managers()->exists()) {
-            return redirect()->route('units.index')->with('error', 'Não é possível excluir uma unidade vinculada a usuários ou managers.');
-        }
-
-        $attributes = $unit->only(['name', 'code']);
-        $unit->delete();
-        ActivityLog::record('deleted', $unit, 'Unidade excluída.', ['attributes' => $attributes]);
+        app(ApiWebClient::class)->send($request, 'DELETE', '/units/'.$unit);
 
         return redirect()->route('units.index')->with('success', 'Unidade excluída com sucesso.');
     }

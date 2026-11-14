@@ -2,284 +2,125 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\ActivityLog;
-use App\Models\Enrollment;
-use App\Models\FinancialTransaction;
-use App\Models\StudentProfile;
-use App\Models\TeacherProfile;
-use App\Models\Unit;
+use App\Services\ApiWebClient;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Fluent;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
+    public function __construct(private readonly ApiWebClient $api) {}
+
     public function __invoke(Request $request): View
     {
-        $user = request()->user();
-        if (in_array($user->role?->value, ['teacher', 'student'], true)) {
+        if (in_array($request->user()->role?->value, ['teacher', 'student'], true)) {
             return app(PanelController::class)($request);
         }
-        $isManager = $user->role?->value === 'manager';
-        $unitIds = $isManager ? $user->accessibleUnitIds() : [];
-        $periodOptions = ['week', 'month', '3m', '6m', 'year'];
-        $studentPeriod = $request->string('student_period', '6m')->toString();
-        $studentPeriod = in_array($studentPeriod, $periodOptions, true) ? $studentPeriod : '6m';
-        $financialPeriod = $request->string('financial_period', '6m')->toString();
-        $financialPeriod = in_array($financialPeriod, $periodOptions, true) ? $financialPeriod : '6m';
-        $studentInterval = match ($studentPeriod) {
-            'week' => ['step' => 'day', 'count' => 7],
-            'month' => ['step' => 'day', 'count' => 30],
-            '3m' => ['step' => 'month', 'count' => 3],
-            'year' => ['step' => 'month', 'count' => 12],
-            default => ['step' => 'month', 'count' => 6],
-        };
-        $financialInterval = match ($financialPeriod) {
-            'week' => ['step' => 'day', 'count' => 7],
-            'month' => ['step' => 'day', 'count' => 30],
-            '3m' => ['step' => 'month', 'count' => 3],
-            'year' => ['step' => 'month', 'count' => 12],
-            default => ['step' => 'month', 'count' => 6],
-        };
 
-        $evolution = collect(range($studentInterval['count'] - 1, 0))->map(function (int $stepsAgo) use ($studentInterval, $isManager, $unitIds): array {
-            $date = $studentInterval['step'] === 'day' ? today()->subDays($stepsAgo) : now()->subMonths($stepsAgo);
-            $start = $studentInterval['step'] === 'day' ? $date->copy()->startOfDay() : $date->copy()->startOfMonth();
-            $end = $studentInterval['step'] === 'day' ? $date->copy()->endOfDay() : $date->copy()->endOfMonth();
-
-            return [
-                'label' => $studentInterval['step'] === 'day' ? $date->format('d/m') : $date->translatedFormat('M/y'),
-                'total' => StudentProfile::query()
-                    ->whereBetween('created_at', [$start, $end])
-                    ->when($isManager, function ($query) use ($unitIds): void {
-                        $query->whereHas('user', function ($userQuery) use ($unitIds): void {
-                            $userQuery->whereIn('unit_id', $unitIds);
-                        });
-                    })
-                    ->count(),
-            ];
-        });
-
-        $financialEvolution = collect(range($financialInterval['count'] - 1, 0))->map(function (int $stepsAgo) use ($financialInterval, $isManager, $unitIds): array {
-            $date = $financialInterval['step'] === 'day' ? today()->subDays($stepsAgo) : now()->subMonths($stepsAgo);
-            $start = $financialInterval['step'] === 'day' ? $date->copy()->startOfDay() : $date->copy()->startOfMonth();
-            $end = $financialInterval['step'] === 'day' ? $date->copy()->endOfDay() : $date->copy()->endOfMonth();
-            $query = FinancialTransaction::query()
-                ->where('status', 'paid')
-                ->whereBetween('paid_at', [$start, $end])
-                ->when($isManager, fn ($builder) => $builder->whereIn('unit_id', $unitIds));
-
-            return [
-                'label' => $financialInterval['step'] === 'day' ? $date->format('d/m') : $date->translatedFormat('M/y'),
-                'revenue' => (float) (clone $query)->where('transaction_type', 'income')->sum('amount'),
-                'expenses' => (float) (clone $query)->where('transaction_type', 'expense')->sum('amount'),
-            ];
-        });
-
-        $units = Unit::query()
-            ->withCount(['users as students_count' => function ($query): void {
-                $query->whereHas('studentProfile');
-            }])
-            ->where('active', true)
-            ->when($isManager, function ($query) use ($unitIds): void {
-                $query->whereIn('id', $unitIds);
-            })
-            ->orderByDesc('students_count')
-            ->get();
-
-        $unitColors = ['#2385f5', '#28b979', '#8751e7', '#f0a500', '#ef5364'];
-        $unitTotal = max(1, (int) $units->sum('students_count'));
-        $unitOffset = 0;
-        $unitGradientSegments = [];
-
-        foreach ($units as $index => $unit) {
-            $start = $unitOffset;
-            $unitOffset += ((int) $unit->students_count / $unitTotal) * 100;
-            $unitGradientSegments[] = $unitColors[$index % count($unitColors)].' '.$start.'% '.$unitOffset.'%';
-        }
-
-        $unitGradient = $unitGradientSegments !== [] ? implode(', ', $unitGradientSegments) : '#718096 0% 100%';
-
-        $activeEnrollments = Enrollment::query()
-            ->where('status', 'active')
-            ->when($isManager, fn ($query) => $query->whereIn('unit_id', $unitIds))
-            ->count();
-
-        $monthlyRevenue = FinancialTransaction::query()
-            ->where('transaction_type', 'income')
-            ->where('status', 'paid')
-            ->whereBetween('paid_at', [now()->startOfMonth(), now()->endOfMonth()])
-            ->when($isManager, fn ($query) => $query->whereIn('unit_id', $unitIds))
-            ->sum('amount');
-
-        $monthlyExpenses = FinancialTransaction::query()
-            ->where('transaction_type', 'expense')
-            ->where('status', 'paid')
-            ->whereBetween('paid_at', [now()->startOfMonth(), now()->endOfMonth()])
-            ->when($isManager, fn ($query) => $query->whereIn('unit_id', $unitIds))
-            ->sum('amount');
-
-        $financialPeriodStart = $financialInterval['step'] === 'day'
-            ? today()->subDays($financialInterval['count'] - 1)->startOfDay()
-            : now()->subMonths($financialInterval['count'] - 1)->startOfMonth();
-        $financialPeriodEnd = now()->endOfDay();
-        $financialPeriodQuery = FinancialTransaction::query()
-            ->where('status', 'paid')
-            ->whereBetween('paid_at', [$financialPeriodStart, $financialPeriodEnd])
-            ->when($isManager, fn ($query) => $query->whereIn('unit_id', $unitIds));
-        $financialPeriodRevenue = (clone $financialPeriodQuery)->where('transaction_type', 'income')->sum('amount');
-        $financialPeriodExpenses = (clone $financialPeriodQuery)->where('transaction_type', 'expense')->sum('amount');
-        $financialPeriodFixedExpenses = (float) (clone $financialPeriodQuery)
-            ->where('transaction_type', 'expense')
-            ->where('cost_classification', 'fixed')
-            ->sum('amount');
-        $financialPeriodVariableExpenses = (float) (clone $financialPeriodQuery)
-            ->where('transaction_type', 'expense')
-            ->where('cost_classification', 'variable')
-            ->sum('amount');
-        $financialContributionMarginRatio = $financialPeriodRevenue > 0
-            ? max(0, ($financialPeriodRevenue - $financialPeriodVariableExpenses) / $financialPeriodRevenue)
-            : 1.0;
-        $financialBreakEven = $financialContributionMarginRatio > 0
-            ? $financialPeriodFixedExpenses / $financialContributionMarginRatio
-            : $financialPeriodFixedExpenses;
-
-        $upcomingDueTransactions = FinancialTransaction::query()
-            ->with('student.user')
-            ->where('status', 'pending')
-            ->whereDate('due_date', '>=', today())
-            ->when($isManager, fn ($query) => $query->whereIn('unit_id', $unitIds))
-            ->orderBy('due_date')
-            ->limit(4)
-            ->get();
-
-        $upcomingPayables = FinancialTransaction::query()
-            ->with('student.user')
-            ->where('transaction_type', 'expense')
-            ->where('status', 'pending')
-            ->whereDate('due_date', '>=', today())
-            ->when($isManager, fn ($query) => $query->whereIn('unit_id', $unitIds))
-            ->orderBy('due_date')
-            ->limit(6)
-            ->get();
-
-        $upcomingReceivables = FinancialTransaction::query()
-            ->with('student.user')
-            ->where('transaction_type', 'income')
-            ->where('status', 'pending')
-            ->whereDate('due_date', '>=', today())
-            ->when($isManager, fn ($query) => $query->whereIn('unit_id', $unitIds))
-            ->orderBy('due_date')
-            ->limit(6)
-            ->get();
-
-        $upcomingBirthdays = StudentProfile::query()
-            ->with('user')
-            ->whereNotNull('birth_date')
-            ->whereHas('user', fn ($query) => $query->where('active', true))
-            ->when($isManager, fn ($query) => $query->whereHas('user', fn ($userQuery) => $userQuery->whereIn('unit_id', $unitIds)))
-            ->get()
-            ->map(function (StudentProfile $student): array {
-                $birthday = Carbon::create(today()->year, $student->birth_date->month, $student->birth_date->day);
-                if ($birthday->isBefore(today())) {
-                    $birthday->addYear();
-                }
-
-                return ['name' => $student->user->name, 'date' => $birthday, 'age' => $student->birth_date->diffInYears($birthday)];
-            })
-            ->sortBy('date')
-            ->take(5)
-            ->values();
+        $data = $this->api->get($request, '/dashboard/summary', $request->only(['student_period', 'financial_period']))['data'] ?? [];
 
         return view('dashboard', [
-            'activeStudents' => StudentProfile::query()
-                ->whereHas('user', function ($query): void {
-                    $query->where('active', true);
-                })
-                ->when($isManager, function ($query) use ($unitIds): void {
-                    $query->whereHas('user', function ($userQuery) use ($unitIds): void {
-                        $userQuery->whereIn('unit_id', $unitIds);
-                    });
-                })
-                ->count(),
-            'inactiveStudents' => StudentProfile::query()
-                ->whereHas('user', function ($query): void {
-                    $query->where('active', false);
-                })
-                ->when($isManager, function ($query) use ($unitIds): void {
-                    $query->whereHas('user', function ($userQuery) use ($unitIds): void {
-                        $userQuery->whereIn('unit_id', $unitIds);
-                    });
-                })
-                ->count(),
-            'activeEnrollments' => $activeEnrollments,
-            'monthlyRevenue' => $monthlyRevenue,
-            'monthlyExpenses' => $monthlyExpenses,
-            'financialPeriodRevenue' => $financialPeriodRevenue,
-            'financialPeriodExpenses' => $financialPeriodExpenses,
-            'financialPeriodVariableExpenses' => $financialPeriodVariableExpenses,
-            'financialPeriodFixedExpenses' => $financialPeriodFixedExpenses,
-            'financialContributionMarginRatio' => $financialContributionMarginRatio,
-            'financialBreakEven' => $financialBreakEven,
-            'upcomingDueTransactions' => $upcomingDueTransactions,
-            'upcomingPayables' => $upcomingPayables,
-            'upcomingReceivables' => $upcomingReceivables,
-            'upcomingBirthdays' => $upcomingBirthdays,
-            'todayStudentsCount' => StudentProfile::query()
-                ->whereDate('created_at', today())
-                ->when($isManager, function ($query) use ($unitIds): void {
-                    $query->whereHas('user', function ($userQuery) use ($unitIds): void {
-                        $userQuery->whereIn('unit_id', $unitIds);
-                    });
-                })
-                ->count(),
-            'todayStudents' => StudentProfile::query()
-                ->with('user.unit')
-                ->whereDate('created_at', today())
-                ->when($isManager, function ($query) use ($unitIds): void {
-                    $query->whereHas('user', function ($userQuery) use ($unitIds): void {
-                        $userQuery->whereIn('unit_id', $unitIds);
-                    });
-                })
-                ->latest()
-                ->limit(6)
-                ->get(),
-            'totalTeachers' => TeacherProfile::query()
-                ->whereHas('user', function ($query): void {
-                    $query->where('active', true);
-                })
-                ->when($isManager, function ($query) use ($unitIds): void {
-                    $query->whereHas('user', function ($userQuery) use ($unitIds): void {
-                        $userQuery->whereIn('unit_id', $unitIds);
-                    });
-                })
-                ->count(),
-            'latestTeachers' => TeacherProfile::query()
-                ->with('user.unit')
-                ->when($isManager, function ($query) use ($unitIds): void {
-                    $query->whereHas('user', function ($userQuery) use ($unitIds): void {
-                        $userQuery->whereIn('unit_id', $unitIds);
-                    });
-                })
-                ->latest()
-                ->limit(6)
-                ->get(),
-            'studentEvolution' => $evolution,
-            'financialEvolution' => $financialEvolution,
-            'selectedStudentPeriod' => $studentPeriod,
-            'selectedFinancialPeriod' => $financialPeriod,
-            'studentsByUnit' => $units,
-            'unitGradient' => $unitGradient,
-            'recentActivities' => ActivityLog::query()
-                ->with('user')
-                ->when($isManager, function ($query) use ($unitIds): void {
-                    $query->whereHas('user', function ($userQuery) use ($unitIds): void {
-                        $userQuery->whereIn('unit_id', $unitIds);
-                    });
-                })
-                ->latest()
-                ->limit(5)
-                ->get(),
+            'activeStudents' => (int) ($data['students']['active'] ?? 0),
+            'inactiveStudents' => (int) ($data['students']['inactive'] ?? 0),
+            'totalTeachers' => (int) ($data['teachers_active'] ?? 0),
+            'activeEnrollments' => (int) ($data['enrollments_active'] ?? 0),
+            'monthlyRevenue' => (float) ($data['monthly_revenue'] ?? 0),
+            'monthlyExpenses' => (float) ($data['monthly_expenses'] ?? 0),
+            'financialPeriodRevenue' => (float) ($data['financial_period_revenue'] ?? 0),
+            'financialPeriodExpenses' => (float) ($data['financial_period_expenses'] ?? 0),
+            'financialPeriodFixedExpenses' => (float) ($data['financial_period_fixed_expenses'] ?? 0),
+            'financialPeriodVariableExpenses' => (float) ($data['financial_period_variable_expenses'] ?? 0),
+            'financialContributionMarginRatio' => 0,
+            'financialBreakEven' => (float) ($data['financial_break_even'] ?? 0),
+            'upcomingDueTransactions' => $this->transactions($data['upcoming_due_transactions'] ?? []),
+            'upcomingPayables' => $this->transactions($data['upcoming_payables'] ?? []),
+            'upcomingReceivables' => $this->transactions($data['upcoming_receivables'] ?? []),
+            'upcomingBirthdays' => collect($data['upcoming_birthdays'] ?? [])->map(fn (array $item): array => [...$item, 'date' => Carbon::parse($item['date'])]),
+            'todayStudentsCount' => (int) ($data['today_students_count'] ?? 0),
+            'todayStudents' => $this->fluentCollection($data['today_students'] ?? [], fn (array $item): Fluent => new Fluent(['user' => new Fluent(['name' => $item['name'], 'unit' => new Fluent(['name' => $item['unit']])])])),
+            'latestTeachers' => $this->fluentCollection($data['latest_teachers'] ?? [], fn (array $item): Fluent => new Fluent(['user' => new Fluent(['name' => $item['name'], 'unit' => new Fluent(['name' => $item['unit']])])])),
+            'studentEvolution' => collect($data['student_evolution'] ?? []),
+            'financialEvolution' => collect($data['financial_evolution'] ?? []),
+            'selectedStudentPeriod' => $data['selected_student_period'] ?? '6m',
+            'selectedFinancialPeriod' => $data['selected_financial_period'] ?? '6m',
+            'studentsByUnit' => $this->fluentCollection($data['students_by_unit'] ?? [], fn (array $item): Fluent => new Fluent($item)),
+            'unitGradient' => $this->unitGradient($data['students_by_unit'] ?? []),
+            'recentActivities' => $this->fluentCollection($data['recent_activities'] ?? [], fn (array $item): Fluent => new Fluent([
+                'action' => $this->textValue($item['action'] ?? null),
+                'description' => $this->textValue($item['description'] ?? null),
+                'user' => new Fluent(['name' => $this->textValue($item['user'] ?? null, 'Sistema')]),
+                'created_at' => Carbon::parse($item['created_at']),
+                'dashboard_color' => $this->activityColor($this->textValue($item['action'] ?? null)),
+                'dashboard_icon' => $this->activityIcon($this->textValue($item['action'] ?? null)),
+            ])),
         ]);
+    }
+
+    /** @param list<array<string, mixed>> $items */
+    private function transactions(array $items): Collection
+    {
+        return collect($items)->map(fn (array $item): Fluent => new Fluent([
+            'id' => $item['id'] ?? null,
+            'description' => $item['description'] ?? '',
+            'amount' => (float) ($item['amount'] ?? 0),
+            'due_date' => Carbon::parse($item['due_date']),
+            'student' => new Fluent(['user' => new Fluent(['name' => $item['student'] ?? null])]),
+        ]));
+    }
+
+    /** @param list<array<string, mixed>> $items */
+    private function fluentCollection(array $items, callable $mapper): Collection
+    {
+        return collect($items)->map($mapper);
+    }
+
+    private function textValue(mixed $value, string $default = ''): string
+    {
+        if ($value instanceof Fluent) {
+            $value = $value->get('name') ?? $value->get('value');
+        }
+
+        return is_scalar($value) ? (string) $value : $default;
+    }
+
+    private function activityColor(string $action): string
+    {
+        return match ($action) {
+            'login_success', 'created' => 'success',
+            'logout', 'login_failed', 'login_inactive', 'deleted' => 'danger',
+            'updated' => 'primary',
+            default => 'warning',
+        };
+    }
+
+    private function activityIcon(string $action): string
+    {
+        return match ($action) {
+            'login_success' => 'bi-check2-circle',
+            'logout' => 'bi-box-arrow-right',
+            'login_failed', 'login_inactive', 'deleted' => 'bi-exclamation-triangle-fill',
+            'created' => 'bi-person-plus-fill',
+            'updated' => 'bi-pencil-square',
+            default => 'bi-activity',
+        };
+    }
+
+    /** @param list<array<string, mixed>> $units */
+    private function unitGradient(array $units): string
+    {
+        $colors = ['#2385f5', '#28b979', '#8751e7', '#f0a500', '#ef5364'];
+        $total = max(1, array_sum(array_map(static fn (array $unit): int => (int) ($unit['students_count'] ?? 0), $units)));
+        $offset = 0;
+        $segments = [];
+
+        foreach ($units as $index => $unit) {
+            $start = $offset;
+            $offset += ((int) ($unit['students_count'] ?? 0) / $total) * 100;
+            $segments[] = $colors[$index % count($colors)].' '.$start.'% '.$offset.'%';
+        }
+
+        return $segments === [] ? '#718096 0% 100%' : implode(', ', $segments);
     }
 }

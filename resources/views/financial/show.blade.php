@@ -7,15 +7,18 @@
         <h1>Lançamento financeiro</h1>
         <div class="d-flex gap-2">
             <a href="{{ route('financial.index') }}" class="btn btn-secondary">Voltar</a>
-            <a href="{{ route('financial.audit', $transaction) }}" class="btn btn-outline-info">Auditoria</a>
+            <a href="{{ route('financial.audit', $transaction->id) }}" class="btn btn-outline-info">Auditoria</a>
+            @if ($transaction->transaction_type === 'expense' && $transaction->enrollment_id === null && in_array(auth()->user()->role?->value, ['admin', 'manager'], true))
+                <a href="{{ route('financial.edit', $transaction->id) }}" class="btn btn-outline-primary"><i class="bi bi-pencil"></i> Editar despesa</a>
+            @endif
             @if ($transaction->status !== 'paid')
-                <a href="{{ route('financial.receive', $transaction) }}" class="btn btn-success"><i class="bi bi-cash-coin"></i> Receber</a>
+                <a href="{{ route('financial.receive', $transaction->id) }}" class="btn btn-success"><i class="bi bi-cash-coin"></i> Receber</a>
             @endif
             @if ($transaction->status === 'paid')
-                <a href="{{ route('financial.receipt', ['financial' => $transaction, 'format' => 'a4']) }}" target="_blank" class="btn btn-outline-success"><i class="bi bi-receipt"></i> Recibo</a>
+                <a href="{{ route('financial.receipt', ['financial' => $transaction->id, 'format' => 'a4']) }}" target="_blank" class="btn btn-outline-success"><i class="bi bi-receipt"></i> Recibo</a>
             @endif
             @if ($transaction->status === 'paid' && auth()->user()->role?->value === 'admin')
-                <form method="POST" action="{{ route('financial.reverse', $transaction) }}" onsubmit="return confirm('Deseja estornar este pagamento?')">
+                <form method="POST" action="{{ route('financial.reverse', $transaction->id) }}" onsubmit="return confirm('Deseja estornar este pagamento?')">
                     @csrf
                     <button class="btn btn-outline-danger"><i class="bi bi-arrow-counterclockwise"></i> Estornar pagamento</button>
                 </form>
@@ -43,7 +46,7 @@
                 <dd class="col-sm-9">
                     @if ($transaction->status === 'paid')
                         <span class="financial-status financial-status-paid">Pago</span>
-                    @elseif ($transaction->isOverdue())
+                    @elseif ($transaction->status === 'overdue' || ($transaction->status === 'pending' && $transaction->due_date?->isPast()))
                         <span class="financial-status financial-status-overdue">Em atraso</span>
                     @else
                         <span class="financial-status financial-status-pending">Pendente</span>

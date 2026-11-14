@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\RevokedJwtToken;
 use App\Models\User;
 use Firebase\JWT\JWT;
 use Firebase\JWT\Key;
@@ -30,11 +31,36 @@ class JwtTokenService
         try {
             $payload = JWT::decode($token, new Key($this->secret(), 'HS256'));
             $userId = (int) ($payload->sub ?? 0);
+            $jti = (string) ($payload->jti ?? '');
         } catch (Throwable) {
             return null;
         }
 
+        if ($jti === '' || RevokedJwtToken::query()->where('jti', $jti)->where('expires_at', '>', now())->exists()) {
+            return null;
+        }
+
         return User::query()->whereKey($userId)->where('active', true)->first();
+    }
+
+    public function revoke(string $token): void
+    {
+        try {
+            $payload = JWT::decode($token, new Key($this->secret(), 'HS256'));
+            $jti = (string) ($payload->jti ?? '');
+            $expiresAt = (int) ($payload->exp ?? 0);
+        } catch (Throwable) {
+            return;
+        }
+
+        if ($jti === '' || $expiresAt <= time()) {
+            return;
+        }
+
+        RevokedJwtToken::query()->updateOrCreate(
+            ['jti' => $jti],
+            ['expires_at' => date('Y-m-d H:i:s', $expiresAt)],
+        );
     }
 
     private function secret(): string

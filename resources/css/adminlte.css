@@ -302,6 +302,23 @@
 .financial-status-overdue { background: rgba(220, 53, 69, .16); }
 .financial-status-pending { background: rgba(108, 117, 125, .14); }
 
+.report-status-pill {
+  display: inline-block;
+  min-width: 92px;
+  padding: .2rem .55rem;
+  border-radius: .35rem;
+  font-size: .8rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.report-status-income,
+.report-status-paid { background: rgba(25, 135, 84, .2); color: #75d6a5; }
+.report-status-expense,
+.report-status-overdue { background: rgba(220, 53, 69, .2); color: #ff8994; }
+.report-status-pending { background: rgba(108, 117, 125, .14); color: inherit; }
+
 .status-pill {
   display: inline-block;
   width: 92px;
@@ -315,6 +332,7 @@
 }
 
 .status-pill-success { background: rgba(25, 135, 84, .16); }
+.status-pill-primary { background: rgba(13, 110, 253, .2); color: #8ab4ff; }
 .status-pill-neutral { background: rgba(108, 117, 125, .14); }
 .status-pill-warning { background: rgba(255, 193, 7, .2); }
 .status-pill-danger { background: rgba(220, 53, 69, .16); }

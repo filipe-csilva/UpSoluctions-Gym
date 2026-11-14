@@ -21,6 +21,6 @@ class NotificationController extends Controller
         $item = $request->user()->notifications()->whereKey($notification)->firstOrFail();
         $item->markAsRead();
 
-        return response()->json(['message' => 'Notificação marcada como lida.']);
+        return response()->json(['message' => 'Notificação marcada como lida.', 'data' => ['url' => $item->data['url'] ?? route('panel')]]);
     }
 }

@@ -2,164 +2,94 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Requests\StoreAnnouncementRequest;
-use App\Http\Requests\UpdateAnnouncementRequest;
-use App\Models\ActivityLog;
-use App\Models\Announcement;
-use App\Models\AnnouncementRead;
-use App\Models\Unit;
-use App\Models\User;
-use App\Notifications\AnnouncementPublished;
-use Illuminate\Database\Eloquent\Collection;
+use App\Services\ApiWebClient;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Fluent;
 use Illuminate\View\View;
 
 class AnnouncementController extends Controller
 {
+    public function __construct(private readonly ApiWebClient $api) {}
+
     public function index(Request $request): View
     {
-        $user = $request->user();
-        $canManage = in_array($user->role?->value, ['admin', 'manager'], true);
-        $isManager = $user->role?->value === 'manager';
-        $unitIds = $isManager ? $user->accessibleUnitIds() : [];
-        $announcements = Announcement::query()
-            ->with(['unit', 'creator'])
-            ->with(['reads' => fn ($query) => $query->where('user_id', $user->id)])
-            ->when($request->filled('search'), fn ($query) => $query->where('title', 'like', '%'.$request->string('search')->toString().'%'))
-            ->when($canManage && $request->filled('active'), fn ($query) => $query->where('active', $request->boolean('active')))
-            ->when(! $canManage, function ($query) use ($user): void {
-                $query->where('active', true)
-                    ->where(function ($scope): void {
-                        $scope->whereNull('start_at')->orWhere('start_at', '<=', now());
-                    })
-                    ->where(function ($scope): void {
-                        $scope->whereNull('end_at')->orWhere('end_at', '>=', now());
-                    })
-                    ->where(function ($scope) use ($user): void {
-                        $scope->whereNull('target_role')
-                            ->orWhere('target_role', 'all')
-                            ->orWhere('target_role', $user->role?->value);
-                    })
-                    ->where(function ($scope) use ($user): void {
-                        $scope->whereNull('unit_id')->orWhere('unit_id', $user->unit_id);
-                    });
-            })
-            ->when($user->role?->value === 'student', fn ($query) => $query->where(function ($scope) use ($user): void {
-                $scope->where('is_default', true)->orWhere('announcements.created_at', '>=', $user->created_at);
-            }))
-            ->when($isManager, fn ($query) => $query->where(function ($scope) use ($unitIds): void {
-                $scope->whereIn('unit_id', $unitIds)->orWhereNull('unit_id');
-            }))
-            ->latest()
-            ->paginate(15)
-            ->withQueryString();
+        $payload = $this->api->get($request, '/announcements', $request->only(['search', 'active', 'page']));
+        $items = collect($payload['data'] ?? [])->map(fn (array $item): Fluent => $this->announcement($item));
+        $meta = $payload['meta'] ?? [];
+        $announcements = new LengthAwarePaginator($items, (int) ($meta['total'] ?? $items->count()), (int) ($meta['per_page'] ?? 20), (int) ($meta['current_page'] ?? 1), ['path' => LengthAwarePaginator::resolveCurrentPath()]);
 
         return view('announcements.index', compact('announcements'));
     }
 
     public function create(Request $request): View
     {
-        return view('announcements.create', [
-            'announcement' => new Announcement(['active' => true]),
-            'units' => $this->availableUnits($request),
-        ]);
+        abort_unless(in_array($request->user()->role?->value, ['admin', 'manager'], true), 404);
+
+        return view('announcements.create', ['announcement' => new Fluent(['active' => true]), 'units' => $this->units($request)]);
     }
 
-    public function store(StoreAnnouncementRequest $request): RedirectResponse
+    public function store(Request $request): RedirectResponse
     {
-        $data = $request->validated();
-        $this->ensureUnitAccess($request, $data['unit_id'] ?? null);
-        $announcement = Announcement::create($data + ['created_by' => $request->user()->id]);
-        if ($announcement->active) {
-            $this->notifyAudience($announcement);
-        }
-        ActivityLog::record('created', $announcement, 'Comunicado criado.');
+        $response = $this->api->send($request, 'POST', '/announcements', $request->only(['unit_id', 'title', 'message', 'target_role', 'start_at', 'end_at', 'active']));
+        $id = (int) ($response['data']['id'] ?? 0);
 
-        return redirect()->route('announcements.show', $announcement)->with('success', 'Comunicado criado com sucesso.');
+        return redirect()->route('announcements.show', ['announcement' => $id])->with('success', 'Comunicado criado com sucesso.');
     }
 
-    public function show(Request $request, Announcement $announcement): View
+    public function show(Request $request, int $announcement): View
     {
-        if (! $this->canViewAnnouncement($request->user(), $announcement)) {
-            abort(404);
-        }
+        $this->api->send($request, 'POST', '/announcements/'.$announcement.'/read');
+        $payload = $this->api->get($request, '/announcements/'.$announcement);
 
-        $announcement->load(['unit', 'creator']);
-        AnnouncementRead::updateOrCreate(
-            ['announcement_id' => $announcement->id, 'user_id' => $request->user()->id],
-            ['read_at' => now()],
-        );
-        $announcement->load(['reads' => fn ($query) => $query->where('user_id', $request->user()->id)]);
-
-        return view('announcements.show', compact('announcement'));
+        return view('announcements.show', ['announcement' => $this->announcement($payload['data'] ?? [])]);
     }
 
-    public function edit(Request $request, Announcement $announcement): View
+    public function edit(Request $request, int $announcement): View
     {
-        return view('announcements.edit', [
-            'announcement' => $announcement,
-            'units' => $this->availableUnits($request),
-        ]);
+        abort_unless(in_array($request->user()->role?->value, ['admin', 'manager'], true), 404);
+        $payload = $this->api->get($request, '/announcements/'.$announcement);
+
+        return view('announcements.edit', ['announcement' => $this->announcement($payload['data'] ?? []), 'units' => $this->units($request)]);
     }
 
-    public function update(UpdateAnnouncementRequest $request, Announcement $announcement): RedirectResponse
+    public function update(Request $request, int $announcement): RedirectResponse
     {
-        $data = $request->validated();
-        $this->ensureUnitAccess($request, $data['unit_id'] ?? null);
-        $announcement->update($data);
-        ActivityLog::record('updated', $announcement, 'Comunicado atualizado.');
+        $this->api->send($request, 'PUT', '/announcements/'.$announcement, $request->only(['unit_id', 'title', 'message', 'target_role', 'start_at', 'end_at', 'active']));
 
-        return redirect()->route('announcements.show', $announcement)->with('success', 'Comunicado atualizado com sucesso.');
+        return redirect()->route('announcements.show', ['announcement' => $announcement])->with('success', 'Comunicado atualizado com sucesso.');
     }
 
-    public function destroy(Announcement $announcement): RedirectResponse
+    public function destroy(Request $request, int $announcement): RedirectResponse
     {
-        $announcement->delete();
-        ActivityLog::record('deleted', $announcement, 'Comunicado excluído.');
+        $this->api->send($request, 'DELETE', '/announcements/'.$announcement);
 
         return redirect()->route('announcements.index')->with('success', 'Comunicado excluído com sucesso.');
     }
 
-    private function availableUnits(Request $request): Collection
+    private function units(Request $request): array
     {
-        $user = $request->user();
-
-        return Unit::query()
-            ->where('active', true)
-            ->when($user->role?->value === 'manager', fn ($query) => $query->whereIn('id', $user->accessibleUnitIds()))
-            ->orderBy('name')
-            ->get();
+        return array_map(static fn (array $unit): Fluent => new Fluent($unit), $this->api->get($request, '/announcements/options')['data']['units'] ?? []);
     }
 
-    private function ensureUnitAccess(Request $request, ?int $unitId): void
+    /** @param array<string, mixed> $item */
+    private function announcement(array $item): Fluent
     {
-        if ($request->user()->role?->value === 'manager' && $unitId !== null && ! in_array((int) $unitId, $request->user()->accessibleUnitIds(), true)) {
-            abort(403);
-        }
-    }
+        $announcement = new class($item) extends Fluent
+        {
+            public function __toString(): string
+            {
+                return (string) $this->id;
+            }
+        };
+        $announcement->unit = isset($item['unit']) && is_array($item['unit']) ? new Fluent($item['unit']) : null;
+        $announcement->start_at = isset($item['start_at']) && $item['start_at'] !== null ? Carbon::parse($item['start_at']) : null;
+        $announcement->end_at = isset($item['end_at']) && $item['end_at'] !== null ? Carbon::parse($item['end_at']) : null;
+        $announcement->created_at = isset($item['created_at']) && $item['created_at'] !== null ? Carbon::parse($item['created_at']) : null;
+        $announcement->reads = collect($item['reads'] ?? [])->map(fn (array $read): Fluent => new Fluent(['read_at' => Carbon::parse($read['read_at'])]));
 
-    private function notifyAudience(Announcement $announcement): void
-    {
-        User::query()
-            ->where('active', true)
-            ->when($announcement->unit_id !== null, fn ($query) => $query->where('unit_id', $announcement->unit_id))
-            ->when($announcement->target_role !== null && $announcement->target_role !== 'all', fn ($query) => $query->where('role', $announcement->target_role))
-            ->get()
-            ->each(fn (User $user): mixed => $user->notify(new AnnouncementPublished($announcement)));
-    }
-
-    private function canViewAnnouncement(User $user, Announcement $announcement): bool
-    {
-        if (in_array($user->role?->value, ['admin', 'manager'], true)) {
-            return true;
-        }
-
-        return $announcement->active
-            && ($announcement->start_at === null || $announcement->start_at->isPast())
-            && ($announcement->end_at === null || $announcement->end_at->isFuture())
-            && ($announcement->target_role === null || $announcement->target_role === 'all' || $announcement->target_role === $user->role?->value)
-            && ($announcement->unit_id === null || $announcement->unit_id === $user->unit_id)
-            && ($user->role?->value !== 'student' || $announcement->is_default || $announcement->created_at?->gte($user->created_at));
+        return $announcement;
     }
 }

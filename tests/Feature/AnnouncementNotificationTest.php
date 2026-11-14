@@ -79,7 +79,7 @@ it('marks a notification as read when the user verifies it', function () {
 
     $this->actingAs($student)
         ->get(route('notifications.read', $notification->id))
-        ->assertRedirect(route('panel', absolute: false));
+        ->assertRedirect('/announcements/'.$announcement->id);
 
     expect($notification->fresh()->read_at)->not->toBeNull();
 });

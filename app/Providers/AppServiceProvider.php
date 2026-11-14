@@ -14,8 +14,8 @@ use App\Policies\StudentPolicy;
 use App\Policies\TeacherPolicy;
 use App\Policies\UserPolicy;
 use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -35,7 +35,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Paginator::useBootstrapFive();
-        View::share('systemSettings', Schema::hasTable('general_settings') ? GeneralSetting::values() : GeneralSetting::defaults());
+        View::share('systemSettings', Cache::get('general_settings.values', GeneralSetting::defaults()));
 
         Gate::policy(StudentProfile::class, StudentPolicy::class);
         Gate::policy(TeacherProfile::class, TeacherPolicy::class);
@@ -45,6 +45,10 @@ class AppServiceProvider extends ServiceProvider
 
         Gate::define('view-dashboard', function ($user): bool {
             return in_array($user->role?->value, ['admin', 'manager', 'teacher', 'student'], true);
+        });
+
+        Gate::define('view-cadastros', function ($user): bool {
+            return in_array($user->role?->value, ['admin', 'manager'], true);
         });
 
         Gate::define('view-students', function ($user): bool {

@@ -29,9 +29,10 @@ class AnnouncementPublished extends Notification
     {
         return [
             'type' => 'announcement',
+            'announcement_id' => $this->announcement->id,
             'title' => $this->announcement->title,
             'message' => $this->announcement->message,
-            'url' => route('panel'),
+            'url' => '/announcements/'.$this->announcement->id,
         ];
     }
 

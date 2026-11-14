@@ -14,6 +14,7 @@ import { OverlayScrollbars } from 'overlayscrollbars'
 // AdminLTE plugins (PushMenu, Treeview, CardWidget, FullScreen, DirectChat,
 // Layout, accessibility). The data-lte-* API is wired on DOMContentLoaded.
 import 'admin-lte'
+import './api-client'
 
 /**
  * Initialise an optional plugin only when its global is present.
@@ -73,7 +74,10 @@ function initPwa() {
   }
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {})
+    navigator.serviceWorker.getRegistrations()
+      .then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
+      .then(() => 'caches' in window ? caches.keys().then((keys) => Promise.all(keys.map((key) => caches.delete(key)))) : null)
+      .catch(() => {})
   }
 }
 
@@ -326,6 +330,234 @@ function initViaCep() {
   })
 }
 
+function formatCurrency(value) {
+  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value)
+}
+
+async function initApiDashboard() {
+  const dashboard = document.querySelector('[data-api-dashboard]')
+  if (!dashboard || !window.GymControlApi?.token) return
+
+  try {
+    const payload = await window.GymControlApi.request('/dashboard/summary')
+    const metrics = payload.data || {}
+    dashboard.querySelector('[data-api-metric="students.active"]')?.replaceChildren(String(metrics.students?.active ?? 0))
+    dashboard.querySelector('[data-api-metric="students.inactive"]')?.replaceChildren(String(metrics.students?.inactive ?? 0))
+    dashboard.querySelector('[data-api-metric="teachers_active"]')?.replaceChildren(String(metrics.teachers_active ?? 0))
+    dashboard.querySelector('[data-api-metric="enrollments_active"]')?.replaceChildren(String(metrics.enrollments_active ?? 0))
+    dashboard.querySelector('[data-api-metric="monthly_revenue"]')?.replaceChildren(formatCurrency(metrics.monthly_revenue ?? 0))
+  } catch (error) {
+    console.warn('GymControl: API dashboard indisponível; mantendo dados da página.', error)
+  }
+}
+
+function formatApiDate(value) {
+  if (!value) return 'Imediata'
+  return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
+}
+
+async function initApiAnnouncements() {
+  const table = document.querySelector('[data-api-announcements]')
+  const body = table?.querySelector('[data-api-announcements-body]')
+  if (!body || !window.GymControlApi?.token) return
+
+  try {
+    const form = document.querySelector('form[action*="announcements"]')
+    const query = new URLSearchParams(form ? new FormData(form) : window.location.search)
+    const page = new URLSearchParams(window.location.search).get('page')
+    if (page) query.set('page', page)
+    const payload = await window.GymControlApi.request(`/announcements${query.toString() ? `?${query.toString()}` : ''}`)
+    const announcements = payload.data || []
+    body.replaceChildren(...announcements.map((announcement) => {
+      const row = document.createElement('tr')
+      const destination = announcement.unit_id ? `Unidade #${announcement.unit_id}` : 'Todas'
+      const status = announcement.active ? 'Ativo' : 'Inativo'
+      row.innerHTML = `
+        <td>${escapeHtml(announcement.title)}</td>
+        <td>${escapeHtml(destination)}</td>
+        <td>${escapeHtml(announcement.target_role === 'all' || !announcement.target_role ? 'Todos' : announcement.target_role)}</td>
+        <td><span class="status-pill status-pill-${announcement.active ? 'success' : 'neutral'}">${status}</span></td>
+        <td>${formatApiDate(announcement.start_at)}</td>
+        <td class="text-end"><a href="/announcements/${announcement.id}" class="btn btn-sm btn-outline-primary"><i class="bi bi-eye"></i> Visualizar</a></td>`
+      return row
+    }))
+  } catch (error) {
+    console.warn('GymControl: comunicados via API indisponíveis; mantendo dados da página.', error)
+  }
+}
+
+async function initApiMessages() {
+  const table = document.querySelector('[data-api-messages]')
+  const body = table?.querySelector('[data-api-messages-body]')
+  if (!body || !window.GymControlApi?.token) return
+
+  try {
+    const query = new URLSearchParams(window.location.search)
+    const payload = await window.GymControlApi.request(`/messages${query.toString() ? `?${query.toString()}` : ''}`)
+    const messages = payload.data || []
+    body.replaceChildren(...messages.map((message) => {
+      const row = document.createElement('tr')
+      const sender = message.sender?.name || '-'
+      const recipient = message.recipient?.name || (message.audience === 'all' ? 'Todos' : (message.audience || '-'))
+      const isOwnMessage = Number(message.sender?.id) === Number(window.gymControlUserId)
+      const status = isOwnMessage && message.is_read ? 'Enviada' : (message.is_read ? 'Lida' : 'Não lida')
+      const statusClass = isOwnMessage && message.is_read ? 'primary' : (message.is_read ? 'success' : 'warning')
+      row.innerHTML = `
+        <td>${escapeHtml(message.subject)}</td>
+        <td>${escapeHtml(sender)}</td>
+        <td>${escapeHtml(recipient)}</td>
+        <td><span class="status-pill status-pill-${statusClass}">${status}</span></td>
+        <td>${formatApiDate(message.created_at)}</td>
+        <td class="text-end"><a href="/messages/${message.id}" class="btn btn-sm btn-outline-primary"><i class="bi bi-eye"></i> Visualizar</a></td>`
+      return row
+    }))
+  } catch (error) {
+    console.warn('GymControl: mensagens via API indisponíveis; mantendo dados da página.', error)
+  }
+}
+
+async function initApiStudents() {
+  const table = document.querySelector('[data-api-students]')
+  const body = table?.querySelector('[data-api-students-body]')
+  if (!body || !window.GymControlApi?.token) return
+
+  try {
+    const form = document.querySelector('form[action*="students"]')
+    const query = new URLSearchParams(form ? new FormData(form) : window.location.search)
+    const page = new URLSearchParams(window.location.search).get('page')
+    if (page) query.set('page', page)
+    const payload = await window.GymControlApi.request(`/students${query.toString() ? `?${query.toString()}` : ''}`)
+    const students = payload.data || []
+    body.replaceChildren(...students.map((student) => {
+      const row = document.createElement('tr')
+      const user = student.user || {}
+      const active = user.active === true
+      row.innerHTML = `
+        <td data-label="Nome">${escapeHtml(user.name || '-')}</td>
+        <td data-label="CPF">${escapeHtml(student.cpf || '-')}</td>
+        <td data-label="E-mail">${escapeHtml(user.email || '-')}</td>
+        <td data-label="Telefone">${escapeHtml(student.phone || '-')}</td>
+        <td data-label="Unidade">${escapeHtml(user.unit?.name || '-')}</td>
+        <td data-label="Status"><span class="badge text-bg-${active ? 'success' : 'secondary'}">${active ? 'Ativo' : 'Inativo'}</span></td>
+        <td data-label="Ações" class="text-end"><a href="/students/${student.id}" class="btn btn-sm btn-outline-primary"><i class="bi bi-eye"></i> Visualizar</a></td>`
+      return row
+    }))
+  } catch (error) {
+    console.warn('GymControl: alunos via API indisponíveis; mantendo dados da página.', error)
+  }
+}
+
+async function initApiFinancial() {
+  const table = document.querySelector('[data-api-financial]')
+  const body = table?.querySelector('[data-api-financial-body]')
+  if (!body || !window.GymControlApi?.token) return
+
+  try {
+    const form = document.querySelector('form[action*="financial"]')
+    const values = form ? new FormData(form) : new FormData()
+    const query = new URLSearchParams(values)
+    const page = new URLSearchParams(window.location.search).get('page')
+    if (page) query.set('page', page)
+    if (query.has('transaction_type')) {
+      query.set('type', query.get('transaction_type') || '')
+      query.delete('transaction_type')
+    }
+    const payload = await window.GymControlApi.request(`/financial-transactions?${query.toString()}`)
+    const transactions = payload.data || []
+    body.replaceChildren(...transactions.map((transaction) => {
+      const row = document.createElement('tr')
+      const status = transaction.status === 'paid' ? 'Pago' : transaction.status === 'overdue' ? 'Em atraso' : 'Pendente'
+      const statusClass = transaction.status === 'paid' ? 'paid' : transaction.status === 'overdue' ? 'overdue' : 'pending'
+      const student = transaction.student?.name || transaction.unit?.name || '-'
+      const amount = formatCurrency(Number(transaction.amount || 0))
+      row.innerHTML = `
+        <td>${escapeHtml(transaction.description)}</td>
+        <td>${escapeHtml(student)}</td>
+        <td>${transaction.due_date ? new Intl.DateTimeFormat('pt-BR').format(new Date(`${transaction.due_date}T00:00:00`)) : '-'}</td>
+        <td>${amount}</td>
+        <td><span class="financial-status financial-status-${statusClass}">${status}</span></td>
+        <td class="text-end">
+          ${transaction.status !== 'paid' && transaction.status !== 'cancelled' ? `<a href="/financial/${transaction.id}/receive" class="btn btn-sm btn-success"><i class="bi bi-cash-coin"></i> Receber</a>` : ''}
+          <a href="/financial/${transaction.id}" class="btn btn-sm btn-outline-primary">Visualizar</a>
+        </td>`
+      return row
+    }))
+  } catch (error) {
+    console.warn('GymControl: financeiro via API indisponível; mantendo dados da página.', error)
+  }
+}
+
+function escapeHtml(value) {
+  const element = document.createElement('span')
+  element.textContent = value ?? ''
+  return element.innerHTML
+}
+
+async function initApiNavbar() {
+  if (!window.GymControlApi?.token) return
+
+  const messagesRoot = document.querySelector('[data-api-navbar-messages]')
+  const notificationsRoot = document.querySelector('[data-api-navbar-notifications]')
+
+  try {
+    const payload = await window.GymControlApi.request('/messages')
+    const unreadMessages = (payload.data || []).filter((message) => !message.is_read)
+    const messages = unreadMessages.slice(0, 5)
+    if (messagesRoot) {
+      const count = payload.unread_count ?? unreadMessages.length
+      messagesRoot.querySelector('[data-api-navbar-messages-header]').textContent = `${count} mensagem(ns) não lida(s)`
+      const badge = messagesRoot.querySelector('[data-api-navbar-messages-badge]')
+      badge.textContent = count > 99 ? '99+' : String(count)
+      badge.classList.toggle('d-none', count === 0)
+      const list = messagesRoot.querySelector('[data-api-navbar-messages-list]')
+      list.replaceChildren(...(messages.length ? messages.map((message) => {
+        const link = document.createElement('a')
+        link.href = `/messages/${message.id}`
+        link.className = 'dropdown-item'
+        link.innerHTML = `<i class="bi bi-chat-left-text text-primary me-2"></i>${escapeHtml(message.subject)}<small class="d-block text-secondary ms-4">De: ${escapeHtml(message.sender?.name || '-')}</small><span class="float-end text-secondary fs-7">${formatApiDate(message.created_at)}</span>`
+        return link
+      }) : [Object.assign(document.createElement('span'), { className: 'dropdown-item text-secondary', textContent: 'Nenhuma mensagem nova.' })]))
+    }
+  } catch (error) {
+    console.warn('GymControl: mensagens do menu indisponíveis.', error)
+  }
+
+  try {
+    const payload = await window.GymControlApi.request('/notifications')
+    const notifications = (payload.data || []).filter((notification) => !notification.read_at).slice(0, 5)
+    if (notificationsRoot) {
+      const count = notifications.length
+      notificationsRoot.querySelector('[data-api-navbar-notifications-header]').textContent = `${count} notificação(ões) não lida(s)`
+      const badge = notificationsRoot.querySelector('[data-api-navbar-notifications-badge]')
+      badge.textContent = count > 99 ? '99+' : String(count)
+      badge.classList.toggle('d-none', count === 0)
+      const list = notificationsRoot.querySelector('[data-api-navbar-notifications-list]')
+      list.replaceChildren(...(notifications.length ? notifications.map((notification) => {
+        const link = document.createElement('a')
+        const announcementId = notification.data?.announcement_id
+        const targetUrl = notification.data?.type === 'announcement' && announcementId
+          ? `/announcements/${announcementId}`
+          : (notification.data?.url || null)
+        link.href = targetUrl || '#'
+        link.className = 'dropdown-item'
+        link.innerHTML = `<i class="bi bi-bell text-warning me-2"></i>${escapeHtml(notification.data?.title || 'Nova notificação')}<small class="d-block text-secondary ms-4">${escapeHtml(notification.data?.message || '')}</small><span class="float-end text-secondary fs-7">${formatApiDate(notification.created_at)}</span>`
+        link.addEventListener('click', async (event) => {
+          event.preventDefault()
+          await window.GymControlApi.request(`/notifications/${notification.id}/read`, { method: 'POST' })
+          if (targetUrl) {
+            window.location.href = targetUrl
+          } else {
+            link.remove()
+          }
+        })
+        return link
+      }) : [Object.assign(document.createElement('span'), { className: 'dropdown-item text-secondary', textContent: 'Nenhuma notificação nova.' })]))
+    }
+  } catch (error) {
+    console.warn('GymControl: notificações do menu indisponíveis.', error)
+  }
+}
+
 whenReady(() => {
   setGymControlFavicon()
   initPwa()
@@ -348,4 +580,10 @@ whenReady(() => {
   initEditors()
   initTreeviewA11y()
   initViaCep()
+  initApiDashboard()
+  initApiAnnouncements()
+  initApiMessages()
+  initApiStudents()
+  initApiFinancial()
+  initApiNavbar()
 })

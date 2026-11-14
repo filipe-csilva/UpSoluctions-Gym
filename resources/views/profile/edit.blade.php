@@ -8,7 +8,7 @@
             @if ($user->profile_photo_url)
                 <img src="{{ $user->profile_photo_url }}" class="profile-avatar mx-auto mb-3 object-fit-cover" alt="Avatar de {{ $user->name }}">
             @else
-                <div class="profile-avatar {{ $user->profileAvatarGenderClass() }} mx-auto mb-3">{{ $user->profileAvatarInitials() }}</div>
+                <div class="profile-avatar {{ $user->avatar_gender_class }} mx-auto mb-3">{{ $user->avatar_initials }}</div>
             @endif
             <h2 class="h4 mb-1">{{ $user->name }}</h2><p class="text-muted mb-4">{{ $user->email }}</p>
             <form method="POST" action="{{ route('profile.avatar.update') }}" enctype="multipart/form-data">
@@ -34,13 +34,13 @@
                     <h2 class="h5">Atividades do usuário</h2>
                     @forelse ($activities as $activity)
                         <div class="d-flex align-items-start gap-3 border-bottom py-3">
-                            <span class="text-{{ $activity->dashboardColor() }}"><i class="bi {{ $activity->dashboardIcon() }}"></i></span>
+                            <span class="text-{{ $activity->dashboard_color }}"><i class="bi {{ $activity->dashboard_icon }}"></i></span>
                             <div class="flex-grow-1">
                                 <div class="d-flex justify-content-between align-items-center gap-3">
                                     <div class="fw-semibold">{{ $activity->description ?: str_replace('_', ' ', ucfirst($activity->action)) }}</div>
                                     <small class="text-muted text-nowrap">{{ $activity->created_at?->format('d/m/Y H:i') }}</small>
                                 </div>
-                                <small class="text-muted d-block">{{ $activity->deviceType() }} · {{ $activity->browserName() }} · IP: {{ $activity->ip_address ?: 'Não informado' }}</small>
+                                <small class="text-muted d-block">{{ $activity->device_type }} · {{ $activity->browser_name }} · IP: {{ $activity->ip_address ?: 'Não informado' }}</small>
                             </div>
                         </div>
                     @empty

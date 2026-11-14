@@ -1,7 +1,7 @@
 <?php
 
+use App\AdminLte\Filters\GateFilter;
 use ColorlibHQ\AdminLte\Menu\Filters\ActiveFilter;
-use ColorlibHQ\AdminLte\Menu\Filters\GateFilter;
 use ColorlibHQ\AdminLte\Menu\Filters\HrefFilter;
 use ColorlibHQ\AdminLte\Menu\Filters\SearchFilter;
 
@@ -249,6 +249,7 @@ return [
             'text' => 'Cadastros',
             'route' => 'teachers.index',
             'icon' => 'bi bi-person-workspace',
+            'can' => 'view-cadastros',
             'submenu' => [
                 [
                     'text' => 'Alunos',

@@ -148,7 +148,7 @@
                                 </td>
 
                                 <td data-label="Ações" class="text-end">
-                                    <a href="{{ route('teachers.show', $teacher) }}" class="btn btn-sm btn-outline-primary" title="Visualizar instrutor">
+                                    <a href="{{ route('teachers.show', ['teacher' => $teacher->id]) }}" class="btn btn-sm btn-outline-primary" title="Visualizar instrutor">
                                         <i class="bi bi-eye"></i>
                                         Visualizar
                                     </a>

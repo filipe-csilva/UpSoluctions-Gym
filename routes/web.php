@@ -32,7 +32,11 @@ Route::get('/', function () {
 
 Route::view('/api/docs', 'api.docs')->name('api.docs');
 Route::get('/api/openapi.yaml', function () {
-    return response()->file(base_path('openapi.yaml'), ['Content-Type' => 'application/yaml']);
+    return response(file_get_contents(base_path('openapi.yaml')), 200, [
+        'Content-Type' => 'application/yaml; charset=UTF-8',
+        'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
+        'Pragma' => 'no-cache',
+    ]);
 })->name('api.openapi');
 
 Route::get('/home', HomeController::class)
@@ -161,11 +165,11 @@ Route::get('/minhas-avaliacoes', [PhysicalAssessmentController::class, 'myHistor
     ->name('assessments.mine');
 
 Route::resource('announcements', AnnouncementController::class)
+    ->only(['create', 'store', 'edit', 'update', 'destroy'])
+    ->middleware(['auth', 'verified']);
+Route::resource('announcements', AnnouncementController::class)
     ->only(['index', 'show'])
     ->middleware(['auth', 'verified', 'can:view-announcements']);
-Route::resource('announcements', AnnouncementController::class)
-    ->only(['create', 'store', 'edit', 'update', 'destroy'])
-    ->middleware(['auth', 'verified', 'can:manage-announcements']);
 
 Route::resource('messages', MessageController::class)
     ->only(['index', 'create', 'store', 'show'])

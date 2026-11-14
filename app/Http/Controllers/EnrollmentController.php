@@ -2,132 +2,144 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Requests\StoreEnrollmentRequest;
-use App\Http\Requests\UpdateEnrollmentRequest;
-use App\Models\ActivityLog;
-use App\Models\Enrollment;
-use App\Models\Plan;
-use App\Models\StudentProfile;
-use App\Models\Unit;
-use App\Services\StudentAccessService;
+use App\Services\ApiWebClient;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Gate;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Fluent;
 use Illuminate\View\View;
 
 class EnrollmentController extends Controller
 {
+    public function __construct(private readonly ApiWebClient $api) {}
+
     public function index(Request $request): View
     {
-        $enrollments = Enrollment::with(['student.user', 'plan', 'unit'])->when($request->filled('search'), fn ($query) => $query->whereHas('student.user', fn ($q) => $q->where('name', 'like', '%'.$request->string('search')->toString().'%')))->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')->toString()))->latest()->paginate(15)->withQueryString();
-
-        return view('enrollments.index', compact('enrollments'));
+        return view('enrollments.index', ['enrollments' => $this->paginator($this->api->get($request, '/enrollments', $request->only(['search', 'status', 'page'])))]);
     }
 
-    public function create(): View
+    public function create(Request $request): View
     {
-        return view('enrollments.create', ['students' => StudentProfile::with('user')->whereHas('user')->get(), 'plans' => Plan::where('active', true)->orderBy('name')->get(), 'units' => Unit::where('active', true)->orderBy('name')->get()]);
-    }
+        $data = $this->api->get($request, '/enrollments/options')['data'] ?? [];
 
-    public function store(StoreEnrollmentRequest $request, StudentAccessService $studentAccessService): RedirectResponse
-    {
-        $data = $request->validated();
-        $plan = Plan::findOrFail($data['plan_id']);
-        $data['price'] = $plan->promotionalPrice();
-        $data['end_date'] = Carbon::parse($data['start_date'])->addMonths($plan->duration_months)->subDay()->toDateString();
-        $enrollment = DB::transaction(function () use ($data): Enrollment {
-            $enrollment = Enrollment::create($data);
-            $installments = max(1, (int) $enrollment->plan->installments);
-            $total = round((float) $enrollment->price, 2);
-            $installmentAmount = round($total / $installments, 2);
-            $remaining = $total;
-
-            for ($installment = 1; $installment <= $installments; $installment++) {
-                $amount = $installment === $installments ? $remaining : $installmentAmount;
-                $remaining = round($remaining - $amount, 2);
-                $description = $installments > 1
-                    ? 'Mensalidade - '.$enrollment->plan->name.' - Parcela '.$installment.'/'.$installments
-                    : 'Mensalidade - '.$enrollment->plan->name;
-
-                $enrollment->financialTransactions()->create([
-                    'student_id' => $enrollment->student_id,
-                    'unit_id' => $enrollment->unit_id,
-                    'description' => $description,
-                    'amount' => $amount,
-                    'due_date' => $enrollment->start_date->copy()->addMonths($installment - 1),
-                    'status' => 'pending',
-                    'transaction_type' => 'income',
-                ]);
-            }
-
-            return $enrollment;
+        $students = collect($data['students'] ?? [])->map(function (array $item): Fluent {
+            return new Fluent(['id' => $item['id'], 'user' => new Fluent(['name' => $item['name'], 'active' => $item['active']])]);
         });
-        $studentAccessService->syncStudentStatuses();
-        ActivityLog::record('created', $enrollment, 'Matrícula criada.');
+        $plans = $this->plans($data['plans'] ?? []);
+        $units = collect($data['units'] ?? [])->map(static fn (array $item): Fluent => new Fluent($item));
 
-        return redirect()->route('enrollments.show', $enrollment)->with('success', 'Matrícula criada com sucesso.');
+        return view('enrollments.create', compact('students', 'plans', 'units'));
     }
 
-    public function show(Enrollment $enrollment): View
+    public function store(Request $request): RedirectResponse
     {
-        Gate::forUser(request()->user())->authorize('view', $enrollment);
-        $enrollment->load(['student.user', 'plan', 'unit', 'financialTransactions']);
+        $response = $this->api->send($request, 'POST', '/enrollments', $request->only(['student_id', 'plan_id', 'unit_id', 'start_date', 'end_date', 'price', 'status', 'payment_day', 'notes']));
+        $id = (int) ($response['data']['id'] ?? 0);
 
-        return view('enrollments.show', compact('enrollment'));
+        return redirect()->route('enrollments.show', ['enrollment' => $id])->with('success', 'Matrícula criada com sucesso.');
     }
 
-    public function history(StudentProfile $student): View
+    public function show(Request $request, int $enrollment): View
     {
-        abort_unless(request()->user()->can('view', $student), 403);
-        $enrollments = Enrollment::query()
-            ->with(['plan', 'unit', 'financialTransactions'])
-            ->where('student_id', $student->id)
-            ->latest('start_date')
-            ->get();
+        return view('enrollments.show', ['enrollment' => $this->enrollment($this->api->get($request, '/enrollments/'.$enrollment)['data'] ?? [])]);
+    }
 
-        return view('enrollments.history', compact('student', 'enrollments'));
+    public function history(Request $request, int $student): View
+    {
+        $studentData = $this->api->get($request, '/students/'.$student)['data'] ?? [];
+        $items = $this->api->get($request, '/students/'.$student.'/enrollments')['data'] ?? [];
+
+        return view('enrollments.history', ['student' => new Fluent(['id' => $student, 'user' => new Fluent(['name' => $studentData['user']['name'] ?? 'Aluno'])]), 'enrollments' => collect($items)->map(fn (array $item): Fluent => $this->enrollment($item))]);
     }
 
     public function myHistory(Request $request): View
     {
-        $student = $request->user()->studentProfile;
-        abort_unless($student !== null, 403);
+        $student = $this->api->get($request, '/students/me')['data'] ?? [];
+        $items = $this->api->get($request, '/enrollments')['data'] ?? [];
 
-        $enrollments = Enrollment::query()->with(['plan', 'unit'])->where('student_id', $student->id)->latest('start_date')->get();
-
-        return view('enrollments.student-history', compact('student', 'enrollments'));
+        return view('enrollments.student-history', ['student' => new Fluent(['user' => new Fluent(['name' => $student['user']['name'] ?? $request->user()->name])]), 'enrollments' => collect($items)->map(fn (array $item): Fluent => $this->enrollment($item))]);
     }
 
-    public function edit(Enrollment $enrollment): View
+    public function edit(Request $request, int $enrollment): View
     {
-        Gate::forUser(request()->user())->authorize('update', $enrollment);
+        $item = $this->api->get($request, '/enrollments/'.$enrollment)['data'] ?? [];
+        $options = $this->api->get($request, '/enrollments/options')['data'] ?? [];
 
-        return view('enrollments.edit', ['enrollment' => $enrollment, 'plans' => Plan::where('active', true)->orderBy('name')->get()]);
+        return view('enrollments.edit', ['enrollment' => $this->enrollment($item), 'plans' => $this->plans($options['plans'] ?? [])]);
     }
 
-    public function update(UpdateEnrollmentRequest $request, Enrollment $enrollment, StudentAccessService $studentAccessService): RedirectResponse
+    public function update(Request $request, int $enrollment): RedirectResponse
     {
-        Gate::forUser(request()->user())->authorize('update', $enrollment);
-        $data = $request->validated();
-        $plan = Plan::findOrFail($data['plan_id']);
-        $data['price'] = $plan->promotionalPrice();
-        $data['end_date'] = Carbon::parse($data['start_date'])->addMonths($plan->duration_months)->subDay()->toDateString();
-        $enrollment->update($data);
-        $studentAccessService->syncStudentStatuses();
-        ActivityLog::record('updated', $enrollment, 'Matrícula atualizada.');
+        $this->api->send($request, 'PUT', '/enrollments/'.$enrollment, $request->only(['plan_id', 'start_date', 'end_date', 'price', 'status', 'payment_day', 'notes']));
 
-        return redirect()->route('enrollments.show', $enrollment)->with('success', 'Matrícula atualizada com sucesso.');
+        return redirect()->route('enrollments.show', ['enrollment' => $enrollment])->with('success', 'Matrícula atualizada com sucesso.');
     }
 
-    public function destroy(Enrollment $enrollment, StudentAccessService $studentAccessService): RedirectResponse
+    public function destroy(Request $request, int $enrollment): RedirectResponse
     {
-        Gate::forUser(request()->user())->authorize('delete', $enrollment);
-        $enrollment->update(['status' => 'cancelled']);
-        $studentAccessService->syncStudentStatuses();
-        ActivityLog::record('updated', $enrollment, 'Matrícula cancelada.');
+        $this->api->send($request, 'POST', '/enrollments/'.$enrollment.'/cancel');
 
         return redirect()->route('enrollments.index')->with('success', 'Matrícula cancelada com sucesso.');
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function paginator(array $payload): LengthAwarePaginator
+    {
+        $items = collect($payload['data'] ?? [])->map(fn (array $item): Fluent => $this->enrollment($item));
+        $meta = $payload['meta'] ?? [];
+
+        return new LengthAwarePaginator($items, (int) ($meta['total'] ?? $items->count()), (int) ($meta['per_page'] ?? 15), (int) ($meta['current_page'] ?? 1), ['path' => LengthAwarePaginator::resolveCurrentPath()]);
+    }
+
+    /** @param list<array<string, mixed>> $items */
+    private function plans(array $items): Collection
+    {
+        return collect($items)->map(function (array $item): Fluent {
+            $plan = new class($item) extends Fluent
+            {
+                public function isPromotionActive(?Carbon $date = null): bool
+                {
+                    $date ??= today();
+
+                    return ($this->promotion_type ?? null) !== null && ($this->promotion_start_date === null || Carbon::parse($this->promotion_start_date)->lte($date)) && ($this->promotion_end_date === null || Carbon::parse($this->promotion_end_date)->gte($date));
+                }
+
+                public function promotionalPrice(?Carbon $date = null): float
+                {
+                    $price = (float) ($this->price ?? 0);
+                    if (! $this->isPromotionActive($date)) {
+                        return $price;
+                    }
+
+                    return round(max(0, $price - (($this->promotion_type ?? '') === 'percentage' ? $price * ((float) $this->promotion_value / 100) : (float) $this->promotion_value)), 2);
+                }
+            };
+            $plan->promotion_start_date = $item['promotion_start_date'] ?? null;
+            $plan->promotion_end_date = $item['promotion_end_date'] ?? null;
+
+            return $plan;
+        });
+    }
+
+    /** @param array<string, mixed> $item */
+    private function enrollment(array $item): Fluent
+    {
+        $enrollment = new class($item) extends Fluent
+        {
+            public function __toString(): string
+            {
+                return (string) $this->id;
+            }
+        };
+        $enrollment->start_date = isset($item['start_date']) ? Carbon::parse($item['start_date']) : null;
+        $enrollment->end_date = isset($item['end_date']) ? Carbon::parse($item['end_date']) : null;
+        $enrollment->student = new Fluent(['user' => new Fluent(['name' => $item['student']['name'] ?? '-'])]);
+        $enrollment->plan = new Fluent(['id' => $item['plan']['id'] ?? $item['plan_id'] ?? null, 'name' => $item['plan']['name'] ?? '-']);
+        $enrollment->unit = new Fluent(['name' => $item['unit']['name'] ?? '-']);
+        $enrollment->financialTransactions = collect($item['financial_transactions'] ?? [])->map(fn (array $transaction): Fluent => new Fluent([...$transaction, 'due_date' => Carbon::parse($transaction['due_date'])]));
+
+        return $enrollment;
     }
 }

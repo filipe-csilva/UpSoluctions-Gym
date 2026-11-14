@@ -17,12 +17,12 @@
 
 @section('content')
     <x-alerts />
-    <div class="gym-dashboard-metrics">
-        <div class="gym-metric gym-metric-primary"><i class="bi bi-people-fill"></i><span>Alunos ativos</span><strong>{{ $activeStudents }}</strong><small>Alunos com acesso ativo</small></div>
-        <div class="gym-metric gym-metric-danger"><i class="bi bi-person-x-fill"></i><span>Alunos inativos</span><strong>{{ $inactiveStudents }}</strong><small>Alunos sem acesso ativo</small></div>
-        <div class="gym-metric gym-metric-success"><i class="bi bi-person-workspace"></i><span>Professores ativos</span><strong>{{ $totalTeachers }}</strong><small>Dados atuais da academia</small></div>
-        <div class="gym-metric gym-metric-purple"><i class="bi bi-journal-text"></i><span>Matrículas ativas</span><strong>{{ $activeEnrollments }}</strong><small>Matrículas vigentes</small></div>
-        <div class="gym-metric gym-metric-orange"><i class="bi bi-cash-stack"></i><span>Receita do mês</span><strong>R$ {{ number_format((float) $monthlyRevenue, 2, ',', '.') }}</strong><small>Pagamentos recebidos</small></div>
+    <div class="gym-dashboard-metrics" data-api-dashboard>
+        <div class="gym-metric gym-metric-primary"><i class="bi bi-people-fill"></i><span>Alunos ativos</span><strong data-api-metric="students.active">{{ $activeStudents }}</strong><small>Alunos com acesso ativo</small></div>
+        <div class="gym-metric gym-metric-danger"><i class="bi bi-person-x-fill"></i><span>Alunos inativos</span><strong data-api-metric="students.inactive">{{ $inactiveStudents }}</strong><small>Alunos sem acesso ativo</small></div>
+        <div class="gym-metric gym-metric-success"><i class="bi bi-person-workspace"></i><span>Professores ativos</span><strong data-api-metric="teachers_active">{{ $totalTeachers }}</strong><small>Dados atuais da academia</small></div>
+        <div class="gym-metric gym-metric-purple"><i class="bi bi-journal-text"></i><span>Matrículas ativas</span><strong data-api-metric="enrollments_active">{{ $activeEnrollments }}</strong><small>Matrículas vigentes</small></div>
+        <div class="gym-metric gym-metric-orange"><i class="bi bi-cash-stack"></i><span>Receita do mês</span><strong data-api-metric="monthly_revenue">R$ {{ number_format((float) $monthlyRevenue, 2, ',', '.') }}</strong><small>Pagamentos recebidos</small></div>
     </div>
 
     <div class="row gym-dashboard-overview">
@@ -312,7 +312,7 @@
             <div class="gym-activities-list">
                 @forelse ($recentActivities as $activity)
                     <div class="gym-activity-item">
-                        <span class="gym-activity-icon gym-activity-{{ $activity->dashboardColor() }}"><i class="bi {{ $activity->dashboardIcon() }}"></i></span>
+                        <span class="gym-activity-icon gym-activity-{{ $activity->dashboard_color }}"><i class="bi {{ $activity->dashboard_icon }}"></i></span>
                         <div><strong>{{ $activity->description ?: ucfirst($activity->action) }}</strong><small>{{ $activity->user?->name ?? 'Sistema' }} · {{ $activity->created_at?->format('d/m/Y H:i') }}</small></div>
                     </div>
                 @empty

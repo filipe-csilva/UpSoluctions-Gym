@@ -32,3 +32,28 @@ it('opens the student dashboard with the standard dashboard layout', function ()
 
     $response->assertOk()->assertViewIs('student-dashboard');
 });
+
+it('opens the management dashboard without passing fluent values to the view', function () {
+    $unit = Unit::create(['name' => 'Unidade Centro', 'code' => 'CENTRO', 'active' => true]);
+    $manager = User::factory()->create(['role' => UserRole::MANAGER, 'unit_id' => $unit->id]);
+
+    $response = $this->actingAs($manager)->get(route('dashboard'));
+
+    $response->assertOk()
+        ->assertViewIs('dashboard')
+        ->assertSee('Saúde Financeira')
+        ->assertSee('/build/assets/')
+        ->assertSee('adminlte-', false);
+});
+
+it('renders the home page with the AdminLTE asset bundle', function () {
+    $manager = User::factory()->create(['role' => UserRole::MANAGER]);
+
+    $this->actingAs($manager)->get(route('home'))
+        ->assertOk()
+        ->assertViewIs('panel')
+        ->assertSee('/build/assets/')
+        ->assertSee('adminlte-', false)
+        ->assertSee('rel="stylesheet" href="http://localhost/build/assets/adminlte-', false)
+        ->assertSee('type="module" src="http://localhost/build/assets/adminlte-', false);
+});

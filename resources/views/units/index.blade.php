@@ -111,7 +111,7 @@
                             </td>
                             <td data-label="Usuários">{{ $unit->users_count }}</td>
                             <td data-label="Ações" class="text-end">
-                                <a href="{{ route('units.show', $unit) }}" class="btn btn-sm btn-outline-primary">Visualizar</a>
+                                <a href="{{ route('units.show', ['unit' => $unit->id]) }}" class="btn btn-sm btn-outline-primary">Visualizar</a>
                             </td>
                         </tr>
                     @empty

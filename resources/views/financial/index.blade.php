@@ -28,7 +28,7 @@
 
     <div class="card">
         <div class="card-body table-responsive">
-            <table class="table table-hover">
+            <table class="table table-hover" data-api-financial>
                 <thead>
                     <tr>
                         <th>Descrição</th>
@@ -39,7 +39,7 @@
                         <th></th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody data-api-financial-body>
                     @forelse($transactions as $transaction)
                         <tr>
                             <td>{{ $transaction->description }}</td>
@@ -57,9 +57,9 @@
                             </td>
                             <td class="text-end">
                                 @if ($transaction->status !== 'paid' && $transaction->status !== 'cancelled')
-                                    <a href="{{ route('financial.receive', $transaction) }}" class="btn btn-sm btn-success"><i class="bi bi-cash-coin"></i> Receber</a>
+                                    <a href="{{ route('financial.receive', $transaction->id) }}" class="btn btn-sm btn-success"><i class="bi bi-cash-coin"></i> Receber</a>
                                 @endif
-                                <a href="{{ route('financial.show', $transaction) }}" class="btn btn-sm btn-outline-primary">Visualizar</a>
+                                <a href="{{ route('financial.show', ['financial' => $transaction->id]) }}" class="btn btn-sm btn-outline-primary">Visualizar</a>
                             </td>
                         </tr>
                     @empty

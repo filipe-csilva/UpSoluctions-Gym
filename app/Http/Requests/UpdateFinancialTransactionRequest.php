@@ -23,7 +23,7 @@ class UpdateFinancialTransactionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'status' => ['required', 'in:pending,paid,overdue,cancelled'],
+            'due_date' => ['required', 'date'],
             'payment_method' => ['nullable', 'string', 'max:30'],
             'cost_classification' => ['required', 'in:fixed,variable'],
             'notes' => ['nullable', 'string'],

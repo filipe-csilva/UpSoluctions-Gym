@@ -2,78 +2,80 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Requests\StorePhysicalAssessmentRequest;
-use App\Models\ActivityLog;
-use App\Models\PhysicalAssessment;
-use App\Models\StudentProfile;
-use App\Models\User;
-use App\Notifications\PhysicalAssessmentCreated;
+use App\Services\ApiWebClient;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Fluent;
 use Illuminate\View\View;
 
 class PhysicalAssessmentController extends Controller
 {
     public function index(Request $request): View
     {
-        $user = $request->user();
-        $assessments = PhysicalAssessment::with(['student.user', 'teacher'])
-            ->when($user->role?->value === 'teacher', fn ($query) => $query->whereHas('student.user', fn ($studentQuery) => $studentQuery->where('unit_id', $user->unit_id)))
-            ->when($request->filled('student_id'), fn ($q) => $q->where('student_id', $request->integer('student_id')))
-            ->latest('assessment_date')->paginate(15)->withQueryString();
+        $client = app(ApiWebClient::class);
+        $payload = $client->get($request, '/assessments', $request->only(['student_id', 'page']));
+        $assessments = new LengthAwarePaginator($this->assessments($payload['data'] ?? []), (int) ($payload['meta']['total'] ?? 0), (int) ($payload['meta']['per_page'] ?? 15), (int) ($payload['meta']['current_page'] ?? 1), ['path' => LengthAwarePaginator::resolveCurrentPath()]);
+        $students = collect($client->get($request, '/assessments/options')['data']['students'] ?? [])->map(static fn (array $student): Fluent => new Fluent(['id' => $student['id'], 'user' => new Fluent(['name' => $student['name']])]));
 
-        $students = StudentProfile::with('user')->when($user->role?->value === 'teacher', fn ($query) => $query->whereHas('user', fn ($studentQuery) => $studentQuery->where('unit_id', $user->unit_id)))->get();
-
-        return view('assessments.index', ['assessments' => $assessments, 'students' => $students]);
+        return view('assessments.index', compact('assessments', 'students'));
     }
 
     public function create(Request $request): View
     {
-        $user = $request->user();
-        $students = StudentProfile::with('user')->when($user->role?->value === 'teacher', fn ($query) => $query->whereHas('user', fn ($studentQuery) => $studentQuery->where('unit_id', $user->unit_id)))->get();
+        $options = app(ApiWebClient::class)->get($request, '/assessments/options')['data'] ?? [];
+        $students = collect($options['students'] ?? [])->map(static fn (array $student): Fluent => new Fluent(['id' => $student['id'], 'user' => new Fluent(['name' => $student['name']])]));
+        $teachers = collect($options['teachers'] ?? [])->map(static fn (array $teacher): Fluent => new Fluent($teacher));
 
-        return view('assessments.create', ['students' => $students, 'teachers' => User::where('role', 'teacher')->where('active', true)->get()]);
+        return view('assessments.create', compact('students', 'teachers'));
     }
 
-    public function history(StudentProfile $student): View
+    public function store(Request $request): RedirectResponse
     {
-        $student->load('user');
-        $user = request()->user();
-        abort_unless($user->role?->value !== 'teacher' || (int) $student->user?->unit_id === (int) $user->unit_id, 403);
-        $assessments = PhysicalAssessment::query()->with('teacher')->where('student_id', $student->id)->latest('assessment_date')->get();
+        app(ApiWebClient::class)->send($request, 'POST', '/assessments', $request->except('_token'));
 
-        return view('assessments.history', compact('student', 'assessments'));
+        return redirect()->route('assessments.index')->with('success', 'Avaliação física registrada com sucesso.');
     }
 
-    public function comparison(StudentProfile $student): View
+    public function history(Request $request, int $student): View
     {
-        $student->load('user');
-        $user = request()->user();
-        abort_unless($user->role?->value !== 'teacher' || (int) $student->user?->unit_id === (int) $user->unit_id, 403);
-        $assessments = PhysicalAssessment::query()->with('teacher')->whereBelongsTo($student)->latest('assessment_date')->get()->reverse()->values();
+        $payload = app(ApiWebClient::class)->get($request, '/students/'.$student.'/assessments');
+        $studentData = new Fluent($payload['student'] ?? []);
+        $studentData->user = new Fluent($payload['student']['user'] ?? []);
+        $assessments = $this->assessments($payload['data'] ?? []);
 
-        return view('assessments.comparison', compact('student', 'assessments'));
+        return view('assessments.history', ['student' => $studentData, 'assessments' => $assessments]);
+    }
+
+    public function comparison(Request $request, int $student): View
+    {
+        $payload = app(ApiWebClient::class)->get($request, '/students/'.$student.'/assessments/comparison');
+        $studentData = new Fluent($payload['student'] ?? []);
+        $studentData->user = new Fluent($payload['student']['user'] ?? []);
+
+        return view('assessments.comparison', ['student' => $studentData, 'assessments' => $this->assessments($payload['data'] ?? [])]);
     }
 
     public function myHistory(Request $request): View
     {
-        abort_unless($request->user()->studentProfile !== null, 403);
+        $student = $request->user()->studentProfile?->id;
+        abort_unless($student, 403);
 
-        return $this->history($request->user()->studentProfile);
+        return $this->history($request, (int) $student);
     }
 
-    public function store(StorePhysicalAssessmentRequest $request): RedirectResponse
+    private function assessments(array $items): ?Collection
     {
-        $data = $request->validated();
-        if (empty($data['bmi'])) {
-            $data['bmi'] = round($data['weight'] / ($data['height'] ** 2), 2);
-        }
-        $assessment = PhysicalAssessment::create($data);
-        ActivityLog::record('created', $assessment, 'Avaliação física criada.');
+        return collect($items)->map(function (array $item): Fluent {
+            $assessment = new Fluent($item);
+            $assessment->assessment_date = ! empty($item['assessment_date']) ? Carbon::parse($item['assessment_date']) : null;
+            $assessment->student = new Fluent($item['student'] ?? []);
+            $assessment->student->user = new Fluent($item['student']['user'] ?? []);
+            $assessment->teacher = isset($item['teacher']) ? new Fluent($item['teacher']) : null;
 
-        $assessment->load('student.user');
-        $assessment->student?->user?->notify(new PhysicalAssessmentCreated($assessment));
-
-        return redirect()->route('assessments.index')->with('success', 'Avaliação física registrada com sucesso.');
+            return $assessment;
+        });
     }
 }

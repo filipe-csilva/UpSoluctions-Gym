@@ -2,252 +2,139 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\UserRole;
-use App\Http\Requests\MarkFinancialTransactionPaidRequest;
-use App\Http\Requests\StoreFinancialTransactionRequest;
-use App\Http\Requests\UpdateFinancialTransactionRequest;
-use App\Models\ActivityLog;
-use App\Models\Enrollment;
-use App\Models\FinancialTransaction;
-use App\Models\GeneralSetting;
-use App\Models\Unit;
+use App\Services\ApiWebClient;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Fluent;
 use Illuminate\View\View;
 
 class FinancialTransactionController extends Controller
 {
     public function index(Request $request): View
     {
-        $request->validate([
-            'search' => ['nullable', 'string', 'max:100'],
-            'from' => ['nullable', 'date_format:Y-m-d'],
-            'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
-            'transaction_type' => ['nullable', 'in:income,expense'],
-            'status' => ['nullable', 'in:pending,paid,overdue,cancelled'],
-        ]);
-        $user = $request->user();
-        $isManager = $user->role?->value === 'manager';
-        $unitIds = $isManager ? $user->accessibleUnitIds() : [];
-        $hasPeriodFilter = $request->filled('from') || $request->filled('to');
         $from = $request->filled('from') ? Carbon::parse($request->string('from')->toString())->startOfDay() : now()->startOfMonth();
         $to = $request->filled('to') ? Carbon::parse($request->string('to')->toString())->endOfDay() : now()->endOfMonth();
-        $baseQuery = FinancialTransaction::query()
-            ->with(['student.user', 'unit', 'enrollment'])
-            ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')->toString()))
-            ->when($request->filled('transaction_type'), fn ($query) => $query->where('transaction_type', $request->string('transaction_type')->toString()))
-            ->when($request->filled('search'), function ($query) use ($request): void {
-                $search = $request->string('search')->toString();
-                $query->where(function ($scope) use ($search): void {
-                    $scope->where('description', 'like', "%{$search}%")
-                        ->orWhereHas('student.user', fn ($userQuery) => $userQuery->where('name', 'like', "%{$search}%"));
-                });
-            })
-            ->when($hasPeriodFilter, fn ($query) => $query->whereBetween('due_date', [$from->toDateString(), $to->toDateString()]))
-            ->when($isManager, fn ($query) => $query->whereIn('unit_id', $unitIds));
+        $payload = app(ApiWebClient::class)->get($request, '/financial-transactions', ['search' => $request->string('search')->toString(), 'from' => $from->toDateString(), 'to' => $to->toDateString(), 'type' => $request->string('transaction_type')->toString(), 'status' => $request->string('status')->toString(), 'page' => $request->integer('page', 1)]);
 
-        $transactions = (clone $baseQuery)->latest('due_date')->paginate(15)->withQueryString();
-        $summary = [
-            'income' => (clone $baseQuery)->where('transaction_type', 'income')->sum('amount'),
-            'expenses' => (clone $baseQuery)->where('transaction_type', 'expense')->sum('amount'),
-            'paid' => (clone $baseQuery)->where('status', 'paid')->sum('amount'),
-            'overdue' => (clone $baseQuery)->where(function ($query): void {
-                $query->where('status', 'overdue')->orWhere(function ($pending): void {
-                    $pending->where('status', 'pending')->whereDate('due_date', '<', today());
-                });
-            })->sum('amount'),
-        ];
-
-        return view('financial.index', compact('transactions', 'summary', 'from', 'to'));
+        return view('financial.index', ['transactions' => $this->paginator($payload), 'summary' => $payload['summary'] ?? [], 'from' => $from, 'to' => $to]);
     }
 
     public function cashFlow(Request $request): View
     {
-        $request->validate([
-            'from' => ['nullable', 'date_format:Y-m-d'],
-            'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
-        ]);
-        $user = $request->user();
-        $isManager = $user->role?->value === 'manager';
-        $unitIds = $isManager ? $user->accessibleUnitIds() : [];
-        $from = $request->filled('from') ? Carbon::parse($request->string('from')->toString())->startOfDay() : today()->startOfDay();
-        $to = $request->filled('to') ? Carbon::parse($request->string('to')->toString())->endOfDay() : today()->endOfDay();
-        $movements = FinancialTransaction::query()
-            ->with(['student.user', 'unit'])
-            ->where('status', 'paid')
-            ->whereNotNull('paid_at')
-            ->whereBetween('paid_at', [$from, $to])
-            ->when($isManager, fn ($query) => $query->whereIn('unit_id', $unitIds))
-            ->latest('paid_at')
-            ->get();
-        $income = (float) $movements->where('transaction_type', 'income')->sum('amount');
-        $expenses = (float) $movements->where('transaction_type', 'expense')->sum('amount');
-        $dailySummary = [];
-        $cursor = $from->copy()->startOfDay();
+        $payload = app(ApiWebClient::class)->get($request, '/financial-transactions/cash-flow', $request->only(['from', 'to']));
+        $from = Carbon::parse($payload['from'] ?? today()->toDateString())->startOfDay();
+        $to = Carbon::parse($payload['to'] ?? today()->toDateString())->endOfDay();
+        $dailySummary = collect($payload['daily_summary'] ?? [])->map(fn (array $day): array => [...$day, 'date' => Carbon::parse($day['date'])])->all();
 
-        while ($cursor->lte($to)) {
-            $date = $cursor->toDateString();
-            $dayMovements = $movements->filter(fn (FinancialTransaction $transaction): bool => $transaction->paid_at?->toDateString() === $date);
-            $dayIncome = (float) $dayMovements->where('transaction_type', 'income')->sum('amount');
-            $dayExpenses = (float) $dayMovements->where('transaction_type', 'expense')->sum('amount');
-            $dailySummary[] = [
-                'date' => $cursor->copy(),
-                'income' => $dayIncome,
-                'expenses' => $dayExpenses,
-                'balance' => $dayIncome - $dayExpenses,
-            ];
-            $cursor->addDay();
-        }
-
-        $summary = [
-            'income' => $income,
-            'expenses' => $expenses,
-            'balance' => $income - $expenses,
-            'movements' => $movements->count(),
-        ];
-
-        return view('financial.cash-flow', compact('movements', 'summary', 'dailySummary', 'from', 'to'));
+        return view('financial.cash-flow', ['movements' => collect($payload['movements'] ?? [])->map(fn (array $item): Fluent => $this->transaction($item)), 'summary' => $payload['summary'] ?? [], 'dailySummary' => $dailySummary, 'from' => $from, 'to' => $to]);
     }
 
     public function studentIndex(Request $request): View
     {
-        $student = $request->user()->studentProfile;
-        abort_unless($student !== null, 403);
+        $payload = app(ApiWebClient::class)->get($request, '/financial-transactions', ['page' => $request->integer('page', 1)]);
+        $items = collect($payload['data'] ?? [])->map(fn (array $item): Fluent => $this->transaction($item));
+        $summary = ['total' => $items->sum('amount'), 'paid' => $items->where('status', 'paid')->sum('amount'), 'pending' => $items->where('status', 'pending')->sum('amount'), 'overdue' => $items->filter(fn (Fluent $item): bool => $item->status === 'overdue' || ($item->status === 'pending' && $item->due_date?->isPast()))->sum('amount')];
 
-        $transactions = FinancialTransaction::query()->with(['unit', 'enrollment.plan'])->where('student_id', $student->id)->latest('due_date')->paginate(15)->withQueryString();
-        $summary = [
-            'total' => (clone $transactions->getCollection())->sum('amount'),
-            'paid' => (clone $transactions->getCollection())->where('status', 'paid')->sum('amount'),
-            'pending' => (clone $transactions->getCollection())->where('status', 'pending')->sum('amount'),
-            'overdue' => (clone $transactions->getCollection())->filter(fn (FinancialTransaction $transaction): bool => $transaction->isOverdue())->sum('amount'),
-        ];
-
-        return view('financial.student-index', compact('transactions', 'summary'));
+        return view('financial.student-index', ['transactions' => new LengthAwarePaginator($items, (int) ($payload['meta']['total'] ?? $items->count()), (int) ($payload['meta']['per_page'] ?? 15), (int) ($payload['meta']['current_page'] ?? 1), ['path' => LengthAwarePaginator::resolveCurrentPath()]), 'summary' => $summary]);
     }
 
-    public function studentShow(Request $request, FinancialTransaction $financial): View
+    public function studentShow(Request $request, int $financial): View
     {
-        abort_unless($request->user()->studentProfile?->id === $financial->student_id, 403);
-        $financial->load(['unit', 'enrollment.plan']);
-
-        return view('financial.student-show', ['transaction' => $financial]);
+        return view('financial.student-show', ['transaction' => $this->transaction(app(ApiWebClient::class)->get($request, '/financial-transactions/'.$financial)['data'] ?? [])]);
     }
 
-    public function create(): View
+    public function create(Request $request): View
     {
-        return view('financial.create', ['enrollments' => Enrollment::with(['student.user', 'plan'])->where('status', 'active')->get(), 'units' => Unit::query()->where('active', true)->orderBy('name')->get()]);
+        $options = app(ApiWebClient::class)->get($request, '/financial-transactions/options')['data'] ?? [];
+        $enrollments = collect($options['enrollments'] ?? [])->map(fn (array $item): Fluent => new Fluent(['id' => $item['id'], 'student' => new Fluent(['user' => new Fluent(['name' => $item['student']])]), 'plan' => new Fluent(['name' => $item['plan']]), 'unit_id' => $item['unit_id']]));
+        $units = collect($options['units'] ?? [])->map(static fn (array $unit): Fluent => new Fluent($unit));
+
+        return view('financial.create', compact('enrollments', 'units'));
     }
 
-    public function store(StoreFinancialTransactionRequest $request): RedirectResponse
+    public function store(Request $request): RedirectResponse
     {
-        $data = $request->validated();
-        $enrollment = ! empty($data['enrollment_id']) ? Enrollment::findOrFail($data['enrollment_id']) : null;
-        $transaction = FinancialTransaction::create($data + [
-            'student_id' => $enrollment?->student_id,
-            'unit_id' => $enrollment?->unit_id ?? $data['unit_id'],
-            'paid_at' => $data['status'] === 'paid' ? now() : null,
-        ]);
-        ActivityLog::record('created', $transaction, 'Lançamento financeiro criado.');
+        app(ApiWebClient::class)->send($request, 'POST', '/financial-transactions', $request->except('_token'));
 
         return redirect()->route('financial.index')->with('success', 'Lançamento financeiro criado com sucesso.');
     }
 
-    public function show(FinancialTransaction $financial): View
+    public function show(Request $request, int $financial): View
     {
-        $financial->load(['student.user', 'unit', 'enrollment.plan']);
-
-        return view('financial.show', ['transaction' => $financial]);
+        return view('financial.show', ['transaction' => $this->transaction(app(ApiWebClient::class)->get($request, '/financial-transactions/'.$financial)['data'] ?? [])]);
     }
 
-    public function audit(FinancialTransaction $financial): View
+    public function audit(Request $request, int $financial): View
     {
-        $audits = ActivityLog::query()->with('user')->where('subject_type', FinancialTransaction::class)->where('subject_id', $financial->id)->latest()->get();
+        $client = app(ApiWebClient::class);
+        $transaction = $this->transaction($client->get($request, '/financial-transactions/'.$financial)['data'] ?? []);
+        $audits = collect($client->get($request, '/financial-transactions/'.$financial.'/audit')['data'] ?? [])->map(fn (array $item): Fluent => new Fluent([...$item, 'user' => new Fluent(['name' => $item['user'] ?? '-']), 'created_at' => ! empty($item['created_at']) ? Carbon::parse($item['created_at']) : null]));
 
-        return view('financial.audit', compact('financial', 'audits'));
+        return view('financial.audit', compact('transaction', 'audits'));
     }
 
-    public function receive(FinancialTransaction $financial): View
+    public function receive(Request $request, int $financial): View
     {
-        return view('financial.receive', ['transaction' => $financial]);
+        return view('financial.receive', ['transaction' => $this->transaction(app(ApiWebClient::class)->get($request, '/financial-transactions/'.$financial)['data'] ?? [])]);
     }
 
-    public function receipt(Request $request, FinancialTransaction $financial): View
+    public function receipt(Request $request, int $financial): View
     {
-        abort_unless($financial->status === 'paid', 404);
-        $request->validate(['format' => ['nullable', 'in:a4,80mm']]);
-        $financial->load(['student.user', 'unit']);
-        $settings = GeneralSetting::values();
+        $payload = app(ApiWebClient::class)->get($request, '/financial-transactions/'.$financial.'/receipt');
 
-        return view('financial.receipt', [
-            'transaction' => $financial,
-            'format' => $request->string('format', 'a4')->toString(),
-            'projectName' => config('app.name', 'GymControl'),
-            'companyName' => $settings['company_name'] ?? config('app.name', 'GymControl'),
-            'companyDocument' => $settings['company_document'] ?? '',
-            'companyPhone' => $settings['company_phone'] ?? '',
-        ]);
+        return view('financial.receipt', ['transaction' => $this->transaction($payload['data'] ?? []), 'format' => $request->string('format', 'a4')->toString(), 'projectName' => $payload['project_name'] ?? 'GymControl', 'companyName' => $payload['settings']['company_name'] ?? 'GymControl', 'companyDocument' => $payload['settings']['company_document'] ?? '', 'companyPhone' => $payload['settings']['company_phone'] ?? '']);
     }
 
-    public function edit(FinancialTransaction $financial): View
+    public function edit(Request $request, int $financial): View
     {
-        abort_if($financial->enrollment_id !== null, 404);
-
-        return view('financial.edit', ['transaction' => $financial]);
+        return view('financial.edit', ['transaction' => $this->transaction(app(ApiWebClient::class)->get($request, '/financial-transactions/'.$financial)['data'] ?? [])]);
     }
 
-    public function update(UpdateFinancialTransactionRequest $request, FinancialTransaction $financial): RedirectResponse
+    public function update(Request $request, int $financial): RedirectResponse
     {
-        if ($financial->enrollment_id !== null) {
-            return redirect()->route('financial.show', $financial)->with('error', 'Lançamento gerado pela matrícula não pode ser editado manualmente.');
-        }
-
-        $data = $request->validated();
-        $before = $financial->only(['status', 'payment_method', 'cost_classification', 'notes']);
-        $financial->update($data + ['paid_at' => $data['status'] === 'paid' ? now() : null]);
-        ActivityLog::record('updated', $financial, 'Financial transaction updated.', ['before' => $before, 'after' => $financial->only(array_keys($before))]);
-        ActivityLog::record('updated', $financial, 'Lançamento financeiro atualizado.');
+        app(ApiWebClient::class)->send($request, 'PUT', '/financial-transactions/'.$financial, $request->except(['_token', '_method']));
 
         return redirect()->route('financial.show', $financial)->with('success', 'Lançamento atualizado com sucesso.');
     }
 
-    public function markPaid(MarkFinancialTransactionPaidRequest $request, FinancialTransaction $financial): RedirectResponse
+    public function markPaid(Request $request, int $financial): RedirectResponse
     {
-        $before = $financial->only(['status', 'paid_at', 'payment_method']);
-        $data = $request->validated();
-        $financial->update([
-            'status' => 'paid',
-            'paid_at' => now(),
-            'payment_method' => $data['payment_method'] ?? $financial->payment_method,
-        ]);
-        ActivityLog::record('updated', $financial, 'Payment received.', ['before' => $before, 'after' => $financial->only(array_keys($before))]);
-        ActivityLog::record('updated', $financial, 'Pagamento registrado.');
+        app(ApiWebClient::class)->send($request, 'POST', '/financial-transactions/'.$financial.'/pay', $request->except(['_token', '_method']));
 
-        return redirect()->route('financial.receipt', ['financial' => $financial, 'format' => 'a4'])->with('success', 'Pagamento registrado com sucesso. Recibo disponível para impressão.');
+        return redirect()->route('financial.receipt', ['financial' => $financial, 'format' => 'a4'])->with('success', 'Pagamento registrado com sucesso.');
     }
 
-    public function reversePayment(Request $request, FinancialTransaction $financial): RedirectResponse
+    public function reversePayment(Request $request, int $financial): RedirectResponse
     {
-        abort_unless($request->user()->role === UserRole::ADMIN, 403);
-        abort_unless($financial->status === 'paid', 422, 'Somente pagamentos confirmados podem ser estornados.');
-        $data = $request->validate(['reason' => ['nullable', 'string', 'max:255']]);
-        $before = $financial->only(['status', 'paid_at', 'notes']);
-        $financial->update([
-            'status' => 'pending',
-            'paid_at' => null,
-            'notes' => trim(($financial->notes ? $financial->notes.' | ' : '').'Estorno: '.($data['reason'] ?? 'Sem motivo informado')),
-        ]);
-        ActivityLog::record('updated', $financial, 'Payment reversed.', ['before' => $before, 'after' => $financial->only(array_keys($before)), 'reason' => $data['reason'] ?? null]);
-        ActivityLog::record('updated', $financial, 'Pagamento estornado pelo administrador.');
+        app(ApiWebClient::class)->send($request, 'POST', '/financial-transactions/'.$financial.'/reverse', $request->except(['_token', '_method']));
 
         return redirect()->route('financial.show', $financial)->with('success', 'Pagamento estornado com sucesso.');
     }
 
-    public function destroy(FinancialTransaction $financial): RedirectResponse
+    public function destroy(Request $request, int $financial): RedirectResponse
     {
-        $financial->update(['status' => 'cancelled']);
-        ActivityLog::record('updated', $financial, 'Lançamento financeiro cancelado.');
+        app(ApiWebClient::class)->send($request, 'DELETE', '/financial-transactions/'.$financial);
 
         return redirect()->route('financial.index')->with('success', 'Lançamento cancelado com sucesso.');
+    }
+
+    private function paginator(array $payload): LengthAwarePaginator
+    {
+        $meta = $payload['meta'] ?? [];
+
+        return new LengthAwarePaginator(collect($payload['data'] ?? [])->map(fn (array $item): Fluent => $this->transaction($item)), (int) ($meta['total'] ?? 0), (int) ($meta['per_page'] ?? 30), (int) ($meta['current_page'] ?? 1), ['path' => LengthAwarePaginator::resolveCurrentPath()]);
+    }
+
+    private function transaction(array $item): Fluent
+    {
+        $transaction = new Fluent($item);
+        $transaction->due_date = ! empty($item['due_date']) ? Carbon::parse($item['due_date']) : null;
+        $transaction->paid_at = ! empty($item['paid_at']) ? Carbon::parse($item['paid_at']) : null;
+        $transaction->student = isset($item['student']) && $item['student'] !== null ? new Fluent(['user' => new Fluent(['name' => $item['student']['name'] ?? null])]) : null;
+        $transaction->unit = isset($item['unit']) && $item['unit'] !== null ? new Fluent($item['unit']) : null;
+
+        return $transaction;
     }
 }

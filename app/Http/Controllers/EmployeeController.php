@@ -3,121 +3,86 @@
 namespace App\Http\Controllers;
 
 use App\Enums\UserRole;
-use App\Http\Requests\StoreEmployeeRequest;
-use App\Http\Requests\UpdateEmployeeRequest;
-use App\Models\ActivityLog;
-use App\Models\EmployeeProfile;
-use App\Models\Unit;
-use App\Models\User;
+use App\Services\ApiWebClient;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Str;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Fluent;
 use Illuminate\View\View;
 
 class EmployeeController extends Controller
 {
+    public function __construct(private readonly ApiWebClient $api) {}
+
     public function index(Request $request): View
     {
-        $employees = User::query()
-            ->with(['unit', 'employeeProfile'])
-            ->whereIn('role', ['admin', 'manager', 'financial'])
-            ->when($request->filled('search'), function ($query) use ($request): void {
-                $search = $request->string('search')->toString();
-                $query->where(function ($userQuery) use ($search): void {
-                    $userQuery->where('name', 'like', "%{$search}%")
-                        ->orWhere('email', 'like', "%{$search}%");
-                });
-            })
-            ->when($request->filled('active'), fn ($query) => $query->where('active', $request->boolean('active')))
-            ->when($request->user()->role?->value === UserRole::MANAGER->value, function ($query) use ($request): void {
-                $query->where('role', UserRole::FINANCIAL->value)
-                    ->whereIn('unit_id', $request->user()->accessibleUnitIds());
-            })
-            ->orderBy('name')
-            ->paginate(15)
-            ->withQueryString();
+        $payload = $this->api->get($request, '/employees', $request->only(['search', 'active', 'page']));
+        $items = collect($payload['data'] ?? [])->map(fn (array $item): Fluent => $this->employee($item));
+        $meta = $payload['meta'] ?? [];
 
-        return view('employees.index', compact('employees'));
+        return view('employees.index', ['employees' => new LengthAwarePaginator($items, (int) ($meta['total'] ?? $items->count()), (int) ($meta['per_page'] ?? 30), (int) ($meta['current_page'] ?? 1), ['path' => LengthAwarePaginator::resolveCurrentPath()])]);
     }
 
     public function create(Request $request): View
     {
-        $units = Unit::where('active', true)->orderBy('name')->get();
-
-        return view('employees.create', compact('units'));
+        return view('employees.create', ['units' => $this->units($request)]);
     }
 
-    public function store(StoreEmployeeRequest $request): RedirectResponse
+    public function store(Request $request): RedirectResponse
     {
-        $data = $request->validated();
-        abort_unless($request->user()->role?->value === 'admin' || in_array((int) $data['unit_id'], $request->user()->accessibleUnitIds(), true), 403);
-        $employee = DB::transaction(function () use ($data): EmployeeProfile {
-            $user = User::create(['name' => $data['name'], 'email' => $data['email'], 'password' => Str::random(64), 'unit_id' => $data['unit_id'], 'role' => UserRole::from($data['role']), 'active' => true]);
-
-            return EmployeeProfile::create(['user_id' => $user->id, ...collect($data)->except(['name', 'email', 'role', 'unit_id', 'active'])->all()]);
-        });
-        ActivityLog::record('created', $employee, 'Funcionário cadastrado.');
-        Password::sendResetLink(['email' => $data['email']]);
+        $this->api->send($request, 'POST', '/employees', $request->only(['name', 'email', 'role', 'unit_id', 'cpf', 'phone', 'gender', 'address', 'number', 'neighborhood', 'city', 'state', 'zip_code', 'active']));
 
         return redirect()->route('employees.index')->with('success', 'Funcionário cadastrado. O link de senha foi enviado por e-mail.');
     }
 
-    public function show(EmployeeProfile $employee): View
+    public function show(Request $request, int $employee): View
     {
-        $this->authorizeEmployeeAccess(request(), $employee);
-        $employee->load('user.unit');
-
-        return view('employees.show', compact('employee'));
+        return view('employees.show', ['employee' => $this->employee($this->api->get($request, '/employees/'.$employee)['data'] ?? [])]);
     }
 
-    public function edit(EmployeeProfile $employee): View
+    public function edit(Request $request, int $employee): View
     {
-        $this->authorizeEmployeeAccess(request(), $employee);
-        $employee->load('user');
-        $units = Unit::where('active', true)->orderBy('name')->get();
-
-        return view('employees.edit', compact('employee', 'units'));
+        return view('employees.edit', ['employee' => $this->employee($this->api->get($request, '/employees/'.$employee)['data'] ?? []), 'units' => $this->units($request)]);
     }
 
-    public function update(UpdateEmployeeRequest $request, EmployeeProfile $employee): RedirectResponse
+    public function update(Request $request, int $employee): RedirectResponse
     {
-        $this->authorizeEmployeeAccess($request, $employee);
-        $data = $request->validated();
-        abort_unless($request->user()->role?->value === 'admin' || in_array((int) $data['unit_id'], $request->user()->accessibleUnitIds(), true), 403);
-        DB::transaction(function () use ($employee, $data): void {
-            $employee->user->update(['name' => $data['name'], 'email' => $data['email'], 'role' => UserRole::from($data['role']), 'unit_id' => $data['unit_id'], 'active' => (bool) ($data['active'] ?? false)]);
-            $employee->update(collect($data)->except(['name', 'email', 'role', 'unit_id', 'active'])->all());
-        });
-        ActivityLog::record('updated', $employee, 'Funcionário atualizado.');
+        $this->api->send($request, 'PUT', '/employees/'.$employee, $request->only(['name', 'email', 'role', 'unit_id', 'cpf', 'phone', 'gender', 'address', 'number', 'neighborhood', 'city', 'state', 'zip_code', 'active']));
 
-        return redirect()->route('employees.show', $employee)->with('success', 'Funcionário atualizado com sucesso.');
+        return redirect()->route('employees.show', ['employee' => $employee])->with('success', 'Funcionário atualizado com sucesso.');
     }
 
-    public function destroy(EmployeeProfile $employee): RedirectResponse
+    public function destroy(Request $request, int $employee): RedirectResponse
     {
-        abort_unless(request()->user()->role?->value === 'admin', 403);
-        $employee->load('user');
-        $employee->user->update(['active' => false]);
-        $employee->user->delete();
-        ActivityLog::record('deleted', $employee, 'Funcionário excluído logicamente.');
+        $this->api->send($request, 'DELETE', '/employees/'.$employee);
 
         return redirect()->route('employees.index')->with('success', 'Funcionário excluído com sucesso.');
     }
 
-    private function authorizeEmployeeAccess(Request $request, EmployeeProfile $employee): void
+    /** @return list<Fluent> */
+    private function units(Request $request): array
     {
-        $employee->loadMissing('user');
+        return array_map(static fn (array $unit): Fluent => new Fluent($unit), $this->api->get($request, '/employees/options')['data']['units'] ?? []);
+    }
 
-        if ($request->user()->role?->value !== UserRole::MANAGER->value) {
-            return;
-        }
+    /** @param array<string, mixed> $item */
+    private function employee(array $item): Fluent
+    {
+        $userData = $item['user'] ?? $item;
+        $employee = new class($item) extends Fluent
+        {
+            public function __toString(): string
+            {
+                return (string) $this->id;
+            }
+        };
+        $employee->name = $userData['name'] ?? null;
+        $employee->email = $userData['email'] ?? null;
+        $employee->active = $userData['active'] ?? false;
+        $employee->role = isset($userData['role']) ? UserRole::tryFrom($userData['role']) : null;
+        $employee->unit = isset($userData['unit']) && is_array($userData['unit']) ? new Fluent($userData['unit']) : null;
+        $employee->user = new Fluent([...$userData, 'role' => $employee->role, 'unit' => $employee->unit]);
 
-        abort_unless(
-            $employee->user?->role === UserRole::FINANCIAL
-                && in_array((int) $employee->user?->unit_id, $request->user()->accessibleUnitIds(), true),
-            403,
-        );
+        return $employee;
     }
 }

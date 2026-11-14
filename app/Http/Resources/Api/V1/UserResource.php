@@ -18,6 +18,7 @@ class UserResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'email' => $this->email,
+            'unit_id' => $this->unit_id,
             'role' => $this->role?->value,
             'active' => $this->active,
             'unit' => $this->whenLoaded('unit', fn (): array => [

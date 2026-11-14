@@ -190,13 +190,13 @@ it('allows the recipient to reply to a direct message', function () {
     expect($message->fresh()->replies()->first()->sender_id)->toBe($studentUser->id);
 });
 
-it('does not mark a message as read when its sender opens it', function () {
+it('does not count a message sent by the user as unread for its sender', function () {
     $unit = Unit::create(['name' => 'Unidade Centro', 'code' => 'CENTRO', 'active' => true]);
     $admin = messageUser(UserRole::ADMIN->value, $unit, 'admin-leitura@example.com');
     $message = Message::create(['sender_id' => $admin->id, 'audience' => 'all', 'subject' => 'Aviso', 'body' => 'Mensagem enviada.']);
 
     $this->actingAs($admin)->get(route('messages.show', $message))->assertOk();
-    $this->actingAs($admin)->get(route('messages.index'))->assertOk()->assertSee('status-pill-warning');
+    $this->actingAs($admin)->get(route('messages.index'))->assertOk()->assertSee('status-pill-primary')->assertSee('Enviada');
 
     expect($message->fresh()->read_at)->toBeNull()
         ->and($message->fresh()->read_by)->toBeNull();

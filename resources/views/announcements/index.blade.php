@@ -40,7 +40,7 @@
 
     <div class="card">
         <div class="card-body table-responsive">
-            <table class="table table-hover align-middle">
+            <table class="table table-hover align-middle" data-api-announcements>
                 <thead>
                     <tr>
                         <th>Título</th>
@@ -51,12 +51,12 @@
                         <th class="text-end">Ações</th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody data-api-announcements-body>
                     @forelse($announcements as $announcement)
                         <tr>
                             <td>{{ $announcement->title }}</td>
                             <td>{{ $announcement->unit?->name ?? 'Todas' }}</td>
-                            <td>{{ ucfirst($announcement->target_role ?? 'all') }}</td>
+                            <td>{{ ($announcement->target_role ?? 'all') === 'all' ? 'Todos' : ucfirst($announcement->target_role) }}</td>
                             <td>
                                 <span class="status-pill status-pill-{{ $announcement->active ? 'success' : 'neutral' }}">
                                     {{ $announcement->active ? 'Ativo' : 'Inativo' }}
@@ -64,7 +64,7 @@
                             </td>
                             <td>{{ $announcement->start_at?->format('d/m/Y H:i') ?? 'Imediata' }}</td>
                             <td class="text-end">
-                                <a href="{{ route('announcements.show', $announcement) }}" class="btn btn-sm btn-outline-primary">
+                                <a href="{{ route('announcements.show', ['announcement' => $announcement->id]) }}" class="btn btn-sm btn-outline-primary">
                                     <i class="bi bi-eye"></i> Visualizar
                                 </a>
                             </td>

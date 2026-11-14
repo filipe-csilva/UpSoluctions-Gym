@@ -2,123 +2,104 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\UserRole;
-use App\Http\Requests\StoreWorkoutPlanRequest;
-use App\Models\ActivityLog;
-use App\Models\StudentProfile;
-use App\Models\User;
-use App\Models\WorkoutPlan;
-use App\Notifications\WorkoutPlanCreated;
+use App\Services\ApiWebClient;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Fluent;
 use Illuminate\View\View;
 
 class WorkoutPlanController extends Controller
 {
+    public function __construct(private readonly ApiWebClient $api) {}
+
     public function index(Request $request): View
     {
-        $user = $request->user();
-        $plans = WorkoutPlan::with(['student.user', 'teacher'])
-            ->when($user->role?->value === 'teacher', fn ($query) => $query->where('teacher_id', $user->id))
-            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->string('status')->toString()))
-            ->latest()->paginate(15)->withQueryString();
+        $payload = $this->api->get($request, '/workout-plans', $request->only(['status', 'page']));
 
-        return view('workout-plans.index', compact('plans'));
+        return view('workout-plans.index', ['plans' => $this->paginator($payload)]);
     }
 
     public function create(Request $request): View
     {
-        $user = $request->user();
-        $students = StudentProfile::with('user')
-            ->whereHas('user', function ($query) use ($user): void {
-                $query->where('active', true)
-                    ->when($user->role?->value === UserRole::TEACHER->value, fn ($scope) => $scope->where('unit_id', $user->unit_id))
-                    ->when($user->role?->value === UserRole::MANAGER->value, fn ($scope) => $scope->whereIn('unit_id', $user->accessibleUnitIds()));
-            })
-            ->get();
-        $teachers = User::query()
-            ->where('role', UserRole::TEACHER->value)
-            ->where('active', true)
-            ->when($user->role?->value === UserRole::MANAGER->value, fn ($scope) => $scope->whereIn('unit_id', $user->accessibleUnitIds()))
-            ->get();
+        $data = $this->api->get($request, '/workout-plans/options')['data'] ?? [];
+        $students = collect($data['students'] ?? [])->map(fn (array $student): Fluent => new Fluent(['id' => $student['id'], 'user' => new Fluent(['name' => $student['name']])]));
+        $teachers = collect($data['teachers'] ?? [])->map(fn (array $teacher): Fluent => new Fluent($teacher));
 
         return view('workout-plans.create', compact('students', 'teachers'));
     }
 
-    public function store(StoreWorkoutPlanRequest $request): RedirectResponse
+    public function store(Request $request): RedirectResponse
     {
-        $data = $request->validated();
-        $user = $request->user();
-        $student = StudentProfile::with('user')->findOrFail($data['student_id']);
+        $response = $this->api->send($request, 'POST', '/workout-plans', $request->only(['student_id', 'teacher_id', 'name', 'description', 'start_date', 'end_date', 'status']));
+        $id = (int) ($response['data']['id'] ?? 0);
 
-        abort_unless(
-            $user->role?->value === UserRole::ADMIN->value
-                || ($user->role?->value === UserRole::TEACHER->value && (int) $student->user?->unit_id === (int) $user->unit_id)
-                || ($user->role?->value === UserRole::MANAGER->value && in_array((int) $student->user?->unit_id, $user->accessibleUnitIds(), true)),
-            403,
-        );
-
-        if ($user->role?->value === UserRole::TEACHER->value) {
-            $data['teacher_id'] = $user->id;
-        } else {
-            $teacher = User::query()
-                ->whereKey($data['teacher_id'])
-                ->where('role', UserRole::TEACHER->value)
-                ->where('active', true)
-                ->firstOrFail();
-            abort_unless(
-                $user->role?->value === UserRole::ADMIN->value
-                    || in_array((int) $teacher->unit_id, $user->accessibleUnitIds(), true),
-                403,
-            );
-        }
-
-        $plan = WorkoutPlan::create($data);
-        ActivityLog::record('created', $plan, 'Ficha de treino criada.');
-        $student->user?->notify(new WorkoutPlanCreated($plan));
-
-        return redirect()->route('workout-plans.show', $plan)->with('success', 'Ficha de treino criada com sucesso.');
+        return redirect()->route('workout-plans.show', ['workout_plan' => $id])->with('success', 'Ficha de treino criada com sucesso.');
     }
 
-    public function show(WorkoutPlan $workout_plan): View
+    public function show(Request $request, int $workout_plan): View
     {
-        $workout_plan->load(['student.user', 'teacher', 'exercises.exercise']);
+        $payload = $this->api->get($request, '/workout-plans/'.$workout_plan);
 
-        return view('workout-plans.show', ['plan' => $workout_plan]);
+        return view('workout-plans.show', ['plan' => $this->plan($payload['data'] ?? [])]);
     }
 
-    public function studentHistory(StudentProfile $student): View
+    public function studentHistory(Request $request, int $student): View
     {
-        $student->load('user');
-        $user = request()->user();
-        abort_unless(
-            $user->role?->value === 'admin'
-                || ($user->role?->value === 'student' && (int) $student->user_id === (int) $user->id)
-                || ($user->role?->value === 'manager' && in_array((int) $student->user?->unit_id, $user->accessibleUnitIds(), true))
-                || ($user->role?->value === 'teacher' && WorkoutPlan::where('teacher_id', $user->id)->where('student_id', $student->id)->exists()),
-            403,
-        );
-        $plans = WorkoutPlan::query()->with(['teacher', 'exercises.exercise'])->whereBelongsTo($student)->latest('start_date')->get();
+        $studentData = $this->api->get($request, '/students/'.$student)['data'] ?? [];
+        $payload = $this->api->get($request, '/students/'.$student.'/workout-plans', ['page' => $request->integer('page', 1)]);
 
-        return view('workout-plans.student-history', compact('student', 'plans'));
+        return view('workout-plans.student-history', ['student' => new Fluent(['id' => $student, 'user' => new Fluent(['name' => $studentData['name'] ?? 'Aluno'])]), 'plans' => $this->items($payload)]);
     }
 
     public function myHistory(Request $request): View
     {
-        $student = $request->user()->studentProfile;
-        abort_unless($student !== null, 403);
+        $payload = $this->api->get($request, '/workout-plans', ['page' => $request->integer('page', 1)]);
+        $student = new Fluent(['user' => new Fluent(['name' => $request->user()->name])]);
 
-        $student->load('user');
-        $plans = WorkoutPlan::query()->with(['teacher', 'exercises.exercise'])->whereBelongsTo($student)->latest('start_date')->get();
-
-        return view('workout-plans.student-history-mine', compact('student', 'plans'));
+        return view('workout-plans.student-history-mine', ['student' => $student, 'plans' => $this->items($payload)]);
     }
 
-    public function destroy(WorkoutPlan $workout_plan): RedirectResponse
+    public function destroy(Request $request, int $workout_plan): RedirectResponse
     {
-        $workout_plan->update(['status' => 'cancelled']);
-        ActivityLog::record('updated', $workout_plan, 'Ficha de treino cancelada.');
+        $this->api->send($request, 'POST', '/workout-plans/'.$workout_plan.'/cancel');
 
         return redirect()->route('workout-plans.index')->with('success', 'Ficha de treino cancelada.');
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function paginator(array $payload): LengthAwarePaginator
+    {
+        $items = $this->items($payload);
+        $meta = $payload['meta'] ?? [];
+
+        return new LengthAwarePaginator($items, (int) ($meta['total'] ?? $items->count()), (int) ($meta['per_page'] ?? 20), (int) ($meta['current_page'] ?? 1), ['path' => LengthAwarePaginator::resolveCurrentPath()]);
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function items(array $payload): Collection
+    {
+        return collect($payload['data'] ?? [])->map(fn (array $item): Fluent => $this->plan($item));
+    }
+
+    /** @param array<string, mixed> $item */
+    private function plan(array $item): Fluent
+    {
+        $plan = new class($item) extends Fluent
+        {
+            public function __toString(): string
+            {
+                return (string) $this->id;
+            }
+        };
+        $plan->student = new Fluent(['user' => new Fluent(['name' => $item['student']['name'] ?? '-'])]);
+        $plan->teacher = new Fluent(['name' => $item['teacher']['name'] ?? '-']);
+        $plan->start_date = isset($item['start_date']) ? Carbon::parse($item['start_date']) : null;
+        $plan->end_date = isset($item['end_date']) ? Carbon::parse($item['end_date']) : null;
+        $plan->exercises = collect($item['exercises'] ?? [])->map(fn (array $exercise): Fluent => new Fluent(['exercise' => new Fluent(['name' => $exercise['exercise']['name'] ?? $exercise['name'] ?? '-']), 'sets' => $exercise['sets'] ?? null, 'repetitions' => $exercise['repetitions'] ?? null]));
+
+        return $plan;
     }
 }

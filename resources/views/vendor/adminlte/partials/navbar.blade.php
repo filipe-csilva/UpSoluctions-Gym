@@ -78,3 +78,10 @@
 </nav>
 
 @include('adminlte::partials.command-palette')
+
+@if (auth()->check() && filled(config('jwt.secret')) && strlen((string) config('jwt.secret')) >= 32)
+    <script>
+        window.gymControlSessionToken = @json(app(\App\Services\JwtTokenService::class)->issue(auth()->user()));
+        window.gymControlUserId = @json(auth()->id());
+    </script>
+@endif

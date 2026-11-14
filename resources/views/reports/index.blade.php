@@ -43,7 +43,29 @@
                     <thead><tr>@foreach($reportHeaders as $header)<th>{{ $header }}</th>@endforeach</tr></thead>
                     <tbody>
                         @forelse($reportRows as $row)
-                            <tr>@foreach($row as $value)<td>{{ $value }}</td>@endforeach</tr>
+                            <tr>
+                                @foreach($row as $index => $value)
+                                    @php
+                                        $header = mb_strtolower((string) ($reportHeaders[$index] ?? ''));
+                                        $normalizedValue = mb_strtolower((string) $value);
+                                        $badgeClass = match (true) {
+                                            $header === 'tipo' && $normalizedValue === 'receita' => 'report-status-income',
+                                            $header === 'tipo' && $normalizedValue === 'despesa' => 'report-status-expense',
+                                            $header === 'status' && $normalizedValue === 'pago' => 'report-status-paid',
+                                            $header === 'status' && in_array($normalizedValue, ['em atraso', 'vencido'], true) => 'report-status-overdue',
+                                            $header === 'status' && $normalizedValue === 'pendente' => 'report-status-pending',
+                                            default => null,
+                                        };
+                                    @endphp
+                                    <td>
+                                        @if ($badgeClass)
+                                            <span class="report-status-pill {{ $badgeClass }}">{{ $value }}</span>
+                                        @else
+                                            {{ $value }}
+                                        @endif
+                                    </td>
+                                @endforeach
+                            </tr>
                         @empty
                             <tr><td colspan="{{ count($reportHeaders) }}" class="text-center text-muted">Nenhum registro encontrado para os filtros informados.</td></tr>
                         @endforelse

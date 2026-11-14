@@ -102,7 +102,7 @@
 
         <div class="card-body table-responsive">
 
-            <table class="students-table table table-hover mb-0">
+            <table class="students-table table table-hover mb-0" data-api-students>
 
                 <thead>
                     <tr>
@@ -116,7 +116,7 @@
                     </tr>
                 </thead>
 
-                <tbody>
+                <tbody data-api-students-body>
 
                     @forelse ($students as $student)
                             <tr>
@@ -148,7 +148,7 @@
                                 </td>
 
                                 <td data-label="Ações" class="text-end">
-                                    <a href="{{ route('students.show', $student) }}" class="btn btn-sm btn-outline-primary" title="Visualizar aluno">
+                                    <a href="{{ route('students.show', ['student' => $student->id]) }}" class="btn btn-sm btn-outline-primary" title="Visualizar aluno">
                                         <i class="bi bi-eye"></i>
                                         Visualizar
                                     </a>

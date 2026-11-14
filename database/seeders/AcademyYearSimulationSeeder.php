@@ -25,7 +25,7 @@ class AcademyYearSimulationSeeder extends Seeder
             $teachers = TeacherProfile::query()->with('user')->get();
             $students = StudentProfile::query()->with('user')->orderBy('id')->get();
             $simulationMonths = 24;
-            $simulationStart = today()->subMonths($simulationMonths - 1)->startOfMonth();
+            $simulationStart = today()->subYear()->startOfMonth();
             $simulationEnd = $simulationStart->copy()->addMonths($simulationMonths)->subDay();
             $plans = collect([
                 ['name' => 'Plano Mensal', 'description' => 'Acesso mensal à academia.', 'duration_months' => 1, 'installments' => 1, 'price' => 89.90, 'active' => true],
@@ -48,9 +48,11 @@ class AcademyYearSimulationSeeder extends Seeder
 
                 for ($month = 0; $month < $simulationMonths; $month++) {
                     $dueDate = $simulationStart->copy()->addMonths($month)->day(10 + ($index % 10));
-                    $isOpen = ($month === 11 && $index >= 7)
+                    $isOverdue = ($month === 11 && $index >= 7)
                         || ($month === 6 && $index === 4)
                         || ($month === 9 && $index === 1);
+                    $isFuture = $dueDate->isFuture();
+                    $isOpen = $isFuture || $isOverdue;
                     $installmentNumber = ($month % $plan->installments) + 1;
                     $installmentAmount = round($enrollmentPrice / $plan->installments, 2);
                     $amount = $installmentNumber === $plan->installments
@@ -61,7 +63,7 @@ class AcademyYearSimulationSeeder extends Seeder
                         'description' => $plan->installments > 1 ? 'Mensalidade - '.$plan->name.' - Parcela '.$installmentNumber.'/'.$plan->installments : 'Mensalidade - '.$plan->name,
                         'amount' => $amount, 'due_date' => $dueDate,
                         'paid_at' => $isOpen ? null : $dueDate->copy()->addDay()->setTime(12, 0),
-                        'status' => $isOpen ? 'overdue' : 'paid',
+                        'status' => $isFuture ? 'pending' : ($isOverdue ? 'overdue' : 'paid'),
                         'payment_method' => $isOpen ? null : ['pix', 'cash', 'credit_card'][$month % 3],
                         'transaction_type' => 'income', 'notes' => $isOpen ? 'Parcela vencida na simulação.' : null,
                     ]);

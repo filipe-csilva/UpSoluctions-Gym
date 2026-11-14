@@ -26,7 +26,7 @@
         @endif
         <div class="border-top mt-4 pt-3">
             <h2 class="h5">Responder</h2>
-            <form method="POST" action="{{ route('messages.reply', $message) }}">
+            <form method="POST" action="{{ route('messages.reply', ['message' => $message->id]) }}">
                 @csrf
                 <textarea name="body" class="form-control" rows="4" required placeholder="Digite sua resposta"></textarea>
                 <button class="btn btn-primary mt-3" type="submit">Enviar resposta</button>
