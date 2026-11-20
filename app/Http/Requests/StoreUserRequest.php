@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests;
 
+use App\Enums\UserRole;
+use App\Models\User;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -13,7 +15,7 @@ class StoreUserRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return $this->user()?->can('manage-users') ?? false;
+        return $this->user()?->can('create', User::class) ?? false;
     }
 
     /**
@@ -26,7 +28,11 @@ class StoreUserRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email:rfc', 'max:255', 'unique:users,email'],
-            'role' => ['required', Rule::in(['admin', 'manager', 'teacher', 'student', 'financial'])],
+            'role' => [
+                'required',
+                Rule::in(['admin', 'manager', 'teacher', 'student', 'financial']),
+                Rule::notIn($this->user()?->role === UserRole::MANAGER ? [UserRole::ADMIN->value] : []),
+            ],
             'unit_id' => ['nullable', 'exists:units,id'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'active' => ['boolean'],

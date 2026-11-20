@@ -5,13 +5,37 @@ use App\Models\GeneralSetting;
 use App\Models\Unit;
 use App\Models\User;
 
-it('restricts general settings and user management to administrators', function () {
+it('restricts settings to administrators while allowing managers to manage users', function () {
     $manager = User::factory()->create(['role' => UserRole::MANAGER]);
     $admin = User::factory()->create(['role' => UserRole::ADMIN]);
 
     $this->actingAs($manager)->get(route('settings.index'))->assertForbidden();
-    $this->actingAs($manager)->get(route('users.index'))->assertForbidden();
+    $this->actingAs($manager)->get(route('users.index'))->assertOk();
     $this->actingAs($admin)->get(route('settings.index'))->assertOk();
+});
+
+it('allows managers to edit non-administrators but not administrators', function () {
+    $manager = User::factory()->create(['role' => UserRole::MANAGER]);
+    $student = User::factory()->create(['role' => UserRole::STUDENT]);
+    $admin = User::factory()->create(['role' => UserRole::ADMIN]);
+
+    $this->actingAs($manager)->get(route('users.edit', $student))->assertOk();
+    $this->actingAs($manager)->put(route('users.update', $student), [
+        'name' => 'Aluno atualizado',
+        'email' => $student->email,
+        'role' => 'student',
+        'unit_id' => '',
+        'active' => '1',
+    ])->assertRedirect(route('users.show', $student, absolute: false));
+
+    $this->actingAs($manager)->get(route('users.edit', $admin))->assertForbidden();
+    $this->actingAs($manager)->put(route('users.update', $admin), [
+        'name' => 'Administrador bloqueado',
+        'email' => $admin->email,
+        'role' => 'admin',
+        'unit_id' => '',
+        'active' => '1',
+    ])->assertForbidden();
 });
 
 it('prevents managers from accessing unit registration', function () {

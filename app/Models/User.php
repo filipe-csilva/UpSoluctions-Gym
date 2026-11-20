@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\UserRole;
+use App\Notifications\PasswordResetNotification;
 use Database\Factories\UserFactory;
 use Illuminate\Auth\Passwords\CanResetPassword;
 use Illuminate\Contracts\Auth\CanResetPassword as CanResetPasswordContract;
@@ -48,6 +49,12 @@ class User extends Authenticatable implements CanResetPasswordContract
             in_array($gender, ['f', 'feminino', 'female'], true) => 'profile-avatar-female',
             default => 'profile-avatar-other',
         };
+    }
+
+    /** @param string $token */
+    public function sendPasswordResetNotification($token): void
+    {
+        $this->notify(new PasswordResetNotification($token));
     }
 
     /**

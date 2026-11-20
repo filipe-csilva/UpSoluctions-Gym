@@ -30,9 +30,15 @@ class EmployeeController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $this->api->send($request, 'POST', '/employees', $request->only(['name', 'email', 'role', 'unit_id', 'cpf', 'phone', 'gender', 'address', 'number', 'neighborhood', 'city', 'state', 'zip_code', 'active']));
+        $response = $this->api->send($request, 'POST', '/employees', $request->only(['name', 'email', 'role', 'unit_id', 'cpf', 'phone', 'gender', 'address', 'number', 'neighborhood', 'city', 'state', 'zip_code', 'active']));
+        $resetLinkSent = (bool) ($response['reset_link_sent'] ?? false);
 
-        return redirect()->route('employees.index')->with('success', 'Funcionário cadastrado. O link de senha foi enviado por e-mail.');
+        return redirect()->route('employees.index')->with(
+            $resetLinkSent ? 'success' : 'warning',
+            $resetLinkSent
+                ? 'Funcionário cadastrado. O link para configurar a senha foi enviado por e-mail.'
+                : 'Funcionário cadastrado, mas não foi possível enviar o link de configuração da senha. Verifique o SMTP.',
+        );
     }
 
     public function show(Request $request, int $employee): View
@@ -81,6 +87,7 @@ class EmployeeController extends Controller
         $employee->active = $userData['active'] ?? false;
         $employee->role = isset($userData['role']) ? UserRole::tryFrom($userData['role']) : null;
         $employee->unit = isset($userData['unit']) && is_array($userData['unit']) ? new Fluent($userData['unit']) : null;
+        $employee->employeeProfile = isset($item['id']) ? (int) $item['id'] : null;
         $employee->user = new Fluent([...$userData, 'role' => $employee->role, 'unit' => $employee->unit]);
 
         return $employee;

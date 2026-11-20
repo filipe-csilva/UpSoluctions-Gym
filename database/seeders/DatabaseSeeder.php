@@ -18,20 +18,21 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        $unit = Unit::firstOrCreate(
-            ['code' => 'MATRIZ'],
-            ['name' => 'Matriz', 'active' => true],
+        $generalUnit = Unit::firstOrCreate(
+            ['code' => 'GERAL'],
+            ['name' => 'Geral', 'active' => true],
         );
 
-        User::firstOrCreate(
+        User::updateOrCreate(
             ['email' => 'admin@upsoluctions.com.br'],
             [
                 'name' => 'UpSoluctions',
                 'password' => Hash::make('P@ssw0rd'),
-                'unit_id' => $unit->id,
+                'unit_id' => $generalUnit->id,
                 'role' => UserRole::ADMIN,
                 'email_verified_at' => now(),
             ],
         );
+
     }
 }

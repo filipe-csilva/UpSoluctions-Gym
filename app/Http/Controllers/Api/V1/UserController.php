@@ -12,13 +12,14 @@ use App\Models\Unit;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
 
 class UserController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        abort_unless($request->user()->role === UserRole::ADMIN, 403);
+        abort_unless(in_array($request->user()->role, [UserRole::ADMIN, UserRole::MANAGER], true), 403);
         $users = User::query()->with('unit')->when($request->filled('search'), fn ($query) => $query->where(fn ($scope) => $scope->where('name', 'like', '%'.$request->string('search')->toString().'%')->orWhere('email', 'like', '%'.$request->string('search')->toString().'%')))->when($request->filled('role'), fn ($query) => $query->where('role', $request->string('role')->toString()))->latest()->paginate(20)->withQueryString();
 
         return UserResource::collection($users)->response();
@@ -26,14 +27,14 @@ class UserController extends Controller
 
     public function options(Request $request): JsonResponse
     {
-        abort_unless($request->user()->role === UserRole::ADMIN, 403);
+        abort_unless(in_array($request->user()->role, [UserRole::ADMIN, UserRole::MANAGER], true), 403);
 
         return response()->json(['data' => ['units' => Unit::query()->where('active', true)->orderBy('name')->get(['id', 'name']), 'roles' => UserRole::cases()]]);
     }
 
     public function show(Request $request, User $user): UserResource
     {
-        abort_unless($request->user()->role === UserRole::ADMIN, 403);
+        Gate::forUser($request->user())->authorize('view', $user);
 
         return new UserResource($user->load('unit'));
     }

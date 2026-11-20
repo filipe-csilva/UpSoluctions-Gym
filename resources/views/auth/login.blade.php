@@ -81,7 +81,7 @@
                 <span style="color: #94a3b8; font-size: 0.7rem;">Desenvolvido por</span>
                 <span style="color: #ef4444; font-size: 0.75rem; font-weight: 600;">UpSoluctions</span>
                 <span style="color: #cbd5e1; font-size: 0.75rem;">|</span>
-                <span style="color: #94a3b8; font-size: 0.7rem;">v2.5.0</span>
+                <span style="color: #94a3b8; font-size: 0.7rem;">v1.0.2</span>
             </div>
         </div>
     </form>

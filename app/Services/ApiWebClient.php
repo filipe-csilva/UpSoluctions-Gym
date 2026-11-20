@@ -89,6 +89,11 @@ class ApiWebClient
         if ($response->getStatusCode() >= 400) {
             if ($response->getStatusCode() === 422) {
                 $validation = json_decode((string) $response->getContent(), true);
+
+                if (isset($validation['status'])) {
+                    throw ValidationException::withMessages(['status' => $validation['status']]);
+                }
+
                 throw ValidationException::withMessages($validation['errors'] ?? ['form' => $validation['message'] ?? 'Dados inválidos.']);
             }
 

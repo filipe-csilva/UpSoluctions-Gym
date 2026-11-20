@@ -2,7 +2,7 @@
 
 @section('title', 'Editar aluno')
 
-@section('content_header')<h1>Editar aluno</h1>@stop
+@section('content_header')<div class="d-flex justify-content-between align-items-center"><h1 class="mb-0">Editar aluno</h1><a href="{{ route('students.show', $student) }}" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Voltar</a></div>@stop
 
 @section('content')
     <x-alerts />

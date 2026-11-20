@@ -11,7 +11,7 @@ class UserPolicy
      */
     public function viewAny(User $user): bool
     {
-        return $user->role?->value === 'admin';
+        return in_array($user->role?->value, ['admin', 'manager'], true);
     }
 
     /**
@@ -19,7 +19,7 @@ class UserPolicy
      */
     public function view(User $user, User $model): bool
     {
-        return $user->role?->value === 'admin';
+        return in_array($user->role?->value, ['admin', 'manager'], true);
     }
 
     /**
@@ -27,7 +27,7 @@ class UserPolicy
      */
     public function create(User $user): bool
     {
-        return $user->role?->value === 'admin';
+        return in_array($user->role?->value, ['admin', 'manager'], true);
     }
 
     /**
@@ -35,7 +35,8 @@ class UserPolicy
      */
     public function update(User $user, User $model): bool
     {
-        return $user->role?->value === 'admin';
+        return $user->role?->value === 'admin'
+            || ($user->role?->value === 'manager' && $model->role?->value !== 'admin');
     }
 
     /**

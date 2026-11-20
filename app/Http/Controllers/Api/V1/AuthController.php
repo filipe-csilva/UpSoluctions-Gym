@@ -107,7 +107,11 @@ class AuthController extends Controller
     {
         $data = $request->validate(['token' => ['required'], 'email' => ['required', 'email'], 'password' => ['required', 'confirmed', Rules\Password::defaults()]]);
         $status = Password::reset($data, function (User $user) use ($data): void {
-            $user->forceFill(['password' => Hash::make($data['password']), 'remember_token' => Str::random(60)])->save();
+            $user->forceFill([
+                'password' => Hash::make($data['password']),
+                'remember_token' => Str::random(60),
+                'email_verified_at' => $user->email_verified_at ?? now(),
+            ])->save();
         });
 
         return response()->json(['status' => $status], $status === Password::PASSWORD_RESET ? 200 : 422);

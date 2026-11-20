@@ -10,18 +10,20 @@ use App\Models\ActivityLog;
 use App\Models\EmployeeProfile;
 use App\Models\Unit;
 use App\Models\User;
+use App\Notifications\PasswordSetupNotification;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
+use Throwable;
 
 class EmployeeController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        $items = User::query()->with(['unit', 'employeeProfile'])->whereIn('role', [UserRole::ADMIN->value, UserRole::MANAGER->value, UserRole::FINANCIAL->value])
+        $items = User::query()->with(['unit', 'employeeProfile'])->whereHas('employeeProfile')->whereIn('role', [UserRole::ADMIN->value, UserRole::MANAGER->value, UserRole::FINANCIAL->value])
             ->when($request->filled('search'), fn ($query) => $query->where(fn ($scope) => $scope->where('name', 'like', '%'.$request->string('search')->toString().'%')->orWhere('email', 'like', '%'.$request->string('search')->toString().'%')))
             ->when($request->filled('active'), fn ($query) => $query->where('active', $request->boolean('active')))
             ->when($user->role === UserRole::MANAGER, fn ($query) => $query->where('role', UserRole::FINANCIAL->value)->whereIn('unit_id', $user->accessibleUnitIds()))
@@ -55,7 +57,15 @@ class EmployeeController extends Controller
             return EmployeeProfile::create(['user_id' => $user->id, ...collect($data)->except(['name', 'email', 'role', 'unit_id', 'active'])->all()]);
         });
         ActivityLog::record('created', $employee, 'Funcionário cadastrado.');
-        $resetLinkSent = Password::sendResetLink(['email' => $data['email']]) === Password::RESET_LINK_SENT;
+        $resetLinkSent = false;
+        try {
+            $employee->load('user');
+            $token = Password::broker()->createToken($employee->user);
+            $employee->user->notify(new PasswordSetupNotification($token));
+            $resetLinkSent = true;
+        } catch (Throwable $exception) {
+            report($exception);
+        }
 
         return response()->json(['data' => $this->data($employee->load(['user.unit'])), 'reset_link_sent' => $resetLinkSent], 201);
     }

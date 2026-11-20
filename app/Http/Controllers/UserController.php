@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Enums\UserRole;
+use App\Models\User;
 use App\Services\ApiWebClient;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Fluent;
 use Illuminate\View\View;
 
@@ -25,7 +27,7 @@ class UserController extends Controller
 
     public function create(Request $request): View
     {
-        return view('users.create', ['units' => $this->units($request), 'roles' => UserRole::cases()]);
+        return view('users.create', ['units' => $this->units($request), 'roles' => $this->roles($request)]);
     }
 
     public function store(Request $request): RedirectResponse
@@ -37,16 +39,22 @@ class UserController extends Controller
 
     public function show(Request $request, int $user): View
     {
+        Gate::forUser($request->user())->authorize('view', User::findOrFail($user));
+
         return view('users.show', ['user' => $this->user($this->api->get($request, '/users/'.$user)['data'] ?? [])]);
     }
 
     public function edit(Request $request, int $user): View
     {
-        return view('users.edit', ['user' => $this->user($this->api->get($request, '/users/'.$user)['data'] ?? []), 'units' => $this->units($request), 'roles' => UserRole::cases()]);
+        Gate::forUser($request->user())->authorize('update', User::findOrFail($user));
+
+        return view('users.edit', ['user' => $this->user($this->api->get($request, '/users/'.$user)['data'] ?? []), 'units' => $this->units($request), 'roles' => $this->roles($request)]);
     }
 
     public function update(Request $request, int $user): RedirectResponse
     {
+        Gate::forUser($request->user())->authorize('update', User::findOrFail($user));
+
         $this->api->send($request, 'PUT', '/users/'.$user, $request->only(['name', 'email', 'role', 'unit_id', 'password', 'password_confirmation', 'active']));
 
         return redirect()->route('users.show', ['user' => $user])->with('success', 'Usuário atualizado com sucesso.');
@@ -63,6 +71,15 @@ class UserController extends Controller
     private function units(Request $request): array
     {
         return array_map(static fn (array $unit): Fluent => new Fluent($unit), $this->api->get($request, '/units')['data'] ?? []);
+    }
+
+    /** @return list<UserRole> */
+    private function roles(Request $request): array
+    {
+        return array_values(array_filter(
+            UserRole::cases(),
+            static fn (UserRole $role): bool => $request->user()->role !== UserRole::MANAGER || $role !== UserRole::ADMIN,
+        ));
     }
 
     /** @param array<string, mixed> $item */
