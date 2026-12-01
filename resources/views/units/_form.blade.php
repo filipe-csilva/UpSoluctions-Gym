@@ -1,7 +1,4 @@
 @csrf
-@if ($unit->exists)
-    @method('PUT')
-@endif
 
 <div class="row g-3">
     <div class="col-md-8">
@@ -49,6 +46,22 @@
             <input id="active" type="checkbox" name="active" value="1" class="form-check-input" @checked(old('active', $unit->exists ? $unit->active : true))>
             <label for="active" class="form-check-label">Unidade ativa</label>
         </div>
+    </div>
+    <div class="col-md-6">
+        <label for="logo_file" class="form-label">Logo da unidade</label>
+        <input id="logo_file" type="file" name="logo_file" class="form-control" accept="image/png,image/jpeg,image/svg+xml,image/webp">
+        @if (filled($unit->logo_url ?? null))
+            <div class="mt-2"><img src="{{ $unit->logo_url }}" alt="Logo atual" style="max-width: 240px; max-height: 72px; object-fit: contain;"></div>
+        @endif
+        <small class="text-muted">PNG, JPG, SVG ou WEBP. Máximo de 2 MB. Se vazio, será usada a logo geral.</small>
+    </div>
+    <div class="col-md-6">
+        <label for="favicon_file" class="form-label">Favicon da unidade</label>
+        <input id="favicon_file" type="file" name="favicon_file" class="form-control" accept="image/png,image/jpeg,image/svg+xml,image/webp">
+        @if (filled($unit->favicon_url ?? null))
+            <div class="mt-2"><img src="{{ $unit->favicon_url }}" alt="Favicon atual" style="width: 32px; height: 32px; object-fit: contain;"></div>
+        @endif
+        <small class="text-muted">Máximo de 1 MB. Se vazio, será usado o favicon geral.</small>
     </div>
 </div>
 

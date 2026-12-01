@@ -25,6 +25,8 @@ class StoreUnitRequest extends FormRequest
             'state' => ['nullable', 'alpha', 'size:2'],
             'zip_code' => ['nullable', 'regex:/^[0-9]{8}$/'],
             'active' => ['boolean'],
+            'logo_file' => ['nullable', 'file', 'mimes:png,jpg,jpeg,svg,webp', 'max:2048'],
+            'favicon_file' => ['nullable', 'file', 'mimes:png,jpg,jpeg,svg,webp', 'max:1024'],
         ];
     }
 

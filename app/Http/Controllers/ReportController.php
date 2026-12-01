@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Unit;
 use App\Services\ApiWebClient;
+use App\Services\BrandingService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Fluent;
@@ -35,11 +37,39 @@ class ReportController extends Controller
         }, 'relatorio-'.($payload['type'] ?? 'financial').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
-    public function pdf(Request $request): View
+    public function pdf(Request $request, BrandingService $branding): View
     {
         $payload = $this->api($request, '/reports/pdf');
+        $user = $request->user()?->loadMissing('unit');
+        $canSelectUnit = $user?->role?->value === 'admin';
+        $unit = $canSelectUnit && $request->filled('unit_id')
+            ? Unit::query()->find($request->integer('unit_id'))
+            : $user?->unit;
+        $brand = $branding->forUnit($unit);
+        $unitAddress = collect([
+            $unit?->address,
+            $unit?->number ? 'nº '.$unit->number : null,
+            $unit?->neighborhood,
+            $unit?->city,
+            $unit?->state,
+            $unit?->zip_code,
+        ])->filter()->implode(', ');
 
-        return view('reports.print', ['title' => $payload['title'], 'from' => Carbon::parse($payload['period']['from']), 'to' => Carbon::parse($payload['period']['to']), 'unitName' => $payload['unit_name'], 'generatedAt' => now(), 'headers' => $payload['headers'], 'rows' => $payload['rows'], 'companyName' => 'GymControl']);
+        return view('reports.print', [
+            'title' => $payload['title'],
+            'from' => Carbon::parse($payload['period']['from']),
+            'to' => Carbon::parse($payload['period']['to']),
+            'unitName' => $payload['unit_name'],
+            'generatedAt' => now(),
+            'headers' => $payload['headers'],
+            'rows' => $payload['rows'],
+            'companyName' => $unit?->name ?? $brand['company_name'] ?? config('app.name', 'GymControl'),
+            'companyDocument' => $brand['company_document'] ?? null,
+            'companyPhone' => $unit?->phone ?? $brand['company_phone'] ?? null,
+            'companyEmail' => $unit?->email ?? $brand['company_email'] ?? null,
+            'companyAddress' => $unitAddress ?: ($brand['company_address'] ?? null),
+            'logoUrl' => $brand['brand_logo_url'] ?? null,
+        ]);
     }
 
     public function excel(Request $request): StreamedResponse

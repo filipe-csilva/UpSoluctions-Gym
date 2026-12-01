@@ -20,6 +20,7 @@ use App\Http\Controllers\ReportController;
 use App\Http\Controllers\StudentController;
 use App\Http\Controllers\TeacherController;
 use App\Http\Controllers\UnitController;
+use App\Http\Controllers\UnitExportController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WorkoutPlanController;
 use Illuminate\Support\Facades\Route;
@@ -67,7 +68,13 @@ Route::resource('teachers', TeacherController::class)
     ->middleware(['auth', 'verified', 'can:view-teachers']);
 
 Route::resource('units', UnitController::class)
-    ->middleware(['auth', 'verified', 'role:admin', 'can:view-units']);
+    ->middleware(['auth', 'verified', 'can:view-units']);
+Route::get('/units/{unit}/export', UnitExportController::class)
+    ->middleware(['auth', 'verified', 'role:admin', 'can:manage-settings'])
+    ->name('units.export');
+Route::post('/units/{unit}', [UnitController::class, 'update'])
+    ->middleware(['auth', 'verified', 'can:view-units'])
+    ->name('units.update.post');
 
 Route::resource('employees', EmployeeController::class)
     ->middleware(['auth', 'verified', 'can:view-employees']);

@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['name', 'code', 'phone', 'email', 'address', 'number', 'neighborhood', 'city', 'state', 'zip_code', 'active'])]
+#[Fillable(['name', 'code', 'phone', 'email', 'address', 'number', 'neighborhood', 'city', 'state', 'zip_code', 'active', 'logo_path', 'favicon_path'])]
 class Unit extends Model
 {
     public function managers(): BelongsToMany

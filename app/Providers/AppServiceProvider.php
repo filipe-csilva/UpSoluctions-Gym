@@ -4,7 +4,6 @@ namespace App\Providers;
 
 use App\Models\Attendance;
 use App\Models\Enrollment;
-use App\Models\GeneralSetting;
 use App\Models\StudentProfile;
 use App\Models\TeacherProfile;
 use App\Models\User;
@@ -13,11 +12,12 @@ use App\Policies\EnrollmentPolicy;
 use App\Policies\StudentPolicy;
 use App\Policies\TeacherPolicy;
 use App\Policies\UserPolicy;
+use App\Services\BrandingService;
 use Illuminate\Pagination\Paginator;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\View\View as ViewInstance;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -35,7 +35,19 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Paginator::useBootstrapFive();
-        View::share('systemSettings', Cache::get('general_settings.values', GeneralSetting::defaults()));
+        View::composer('*', function (ViewInstance $view): void {
+            $systemSettings = app(BrandingService::class)->forUser(auth()->user());
+            $view->with('systemSettings', $systemSettings);
+
+            if (filled($systemSettings['brand_logo_path'] ?? null)) {
+                $logoPath = 'storage/'.ltrim((string) $systemSettings['brand_logo_path'], '/');
+
+                config([
+                    'adminlte.logo_img' => $logoPath,
+                    'adminlte.auth_logo.img.path' => $logoPath,
+                ]);
+            }
+        });
 
         Gate::policy(StudentProfile::class, StudentPolicy::class);
         Gate::policy(TeacherProfile::class, TeacherPolicy::class);
@@ -60,7 +72,7 @@ class AppServiceProvider extends ServiceProvider
         });
 
         Gate::define('view-units', function ($user): bool {
-            return $user->role?->value === 'admin';
+            return in_array($user->role?->value, ['admin', 'manager'], true);
         });
 
         Gate::define('view-employees', function ($user): bool {

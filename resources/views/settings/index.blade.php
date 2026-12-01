@@ -23,8 +23,22 @@
                 <div class="col-md-8"><label class="form-label">Endereço</label><input name="company_address" class="form-control" value="{{ old('company_address', $settings['company_address']) }}"></div>
                 <div class="col-md-2"><label class="form-label">Formato de data *</label><select name="date_format" class="form-select"><option value="d/m/Y" @selected(old('date_format', $settings['date_format']) === 'd/m/Y')>31/12/2026</option><option value="Y-m-d" @selected(old('date_format', $settings['date_format']) === 'Y-m-d')>2026-12-31</option></select></div>
                 <div class="col-md-2"><label class="form-label">Fuso horário *</label><select name="timezone" class="form-select"><option value="America/Fortaleza" @selected(old('timezone', $settings['timezone']) === 'America/Fortaleza')>Brasília</option><option value="America/Sao_Paulo" @selected(old('timezone', $settings['timezone']) === 'America/Sao_Paulo')>São Paulo</option></select></div>
-                <div class="col-md-6"><label class="form-label">Logo</label><input type="file" name="logo_file" class="form-control" accept="image/*"><small class="text-muted">PNG, JPG, SVG ou WEBP. Máximo de 2 MB.</small></div>
-                <div class="col-md-6"><label class="form-label">Favicon</label><input type="file" name="favicon_file" class="form-control" accept="image/*"><small class="text-muted">Imagem usada na aba do navegador. Máximo de 1 MB.</small></div>
+                <div class="col-md-6">
+                    <label class="form-label">Logo</label>
+                    <input type="file" name="logo_file" class="form-control" accept="image/png,image/jpeg,image/svg+xml,image/webp">
+                    @if (filled($settings['brand_logo_path'] ?? null))
+                        <div class="mt-2"><img src="{{ asset('storage/'.ltrim($settings['brand_logo_path'], '/')) }}" alt="Logo atual" style="max-height: 64px; max-width: 240px; object-fit: contain;"></div>
+                    @endif
+                    <small class="text-muted">PNG, JPG, SVG ou WEBP. Máximo de 2 MB.</small>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">Favicon</label>
+                    <input type="file" name="favicon_file" class="form-control" accept="image/png,image/jpeg,image/svg+xml,image/webp">
+                    @if (filled($settings['favicon_path'] ?? null))
+                        <div class="mt-2"><img src="{{ asset('storage/'.ltrim($settings['favicon_path'], '/')) }}" alt="Favicon atual" style="height: 32px; width: 32px; object-fit: contain;"></div>
+                    @endif
+                    <small class="text-muted">Imagem usada na aba do navegador. Máximo de 1 MB.</small>
+                </div>
             </div>
         </div>
 

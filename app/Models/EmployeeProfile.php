@@ -12,7 +12,12 @@ class EmployeeProfile extends Model
     /** @use HasFactory<EmployeeProfileFactory> */
     use HasFactory;
 
-    protected $fillable = ['user_id', 'cpf', 'phone', 'gender', 'address', 'number', 'neighborhood', 'city', 'state', 'zip_code'];
+    protected $fillable = ['user_id', 'cpf', 'birth_date', 'phone', 'gender', 'address', 'number', 'neighborhood', 'city', 'state', 'zip_code', 'notes'];
+
+    protected function casts(): array
+    {
+        return ['birth_date' => 'date'];
+    }
 
     public function user(): BelongsTo
     {

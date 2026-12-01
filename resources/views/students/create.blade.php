@@ -355,7 +355,11 @@
             </div>
         </div>
         <br>
-        <div class="text-right pb-4">
+        <div class="d-flex justify-content-start gap-2 pb-4">
+            <a href="{{ route('students.index') }}" class="btn btn-secondary">
+                <i class="fas fa-times"></i>
+                Cancelar
+            </a>
             <button
                 type="submit"
                 class="btn btn-success"

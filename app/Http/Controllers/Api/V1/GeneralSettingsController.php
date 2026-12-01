@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Models\GeneralSetting;
+use App\Services\BrandingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -20,14 +21,14 @@ class GeneralSettingsController extends Controller
 
     public function theme(Request $request): JsonResponse
     {
-        $settings = GeneralSetting::values();
+        $settings = app(BrandingService::class)->forUser($request->user());
 
         return response()->json(['data' => [
             'colors' => collect($settings)->filter(fn ($value, $key): bool => str_ends_with($key, '_color'))->all(),
             'icons' => collect($settings)->filter(fn ($value, $key): bool => str_starts_with($key, 'icon_'))->all(),
             'company_name' => $settings['company_name'],
-            'logo_url' => $settings['brand_logo_path'] !== '' ? Storage::url($settings['brand_logo_path']) : null,
-            'favicon_url' => $settings['favicon_path'] !== '' ? Storage::url($settings['favicon_path']) : asset('favicon.svg'),
+            'logo_url' => $settings['brand_logo_url'],
+            'favicon_url' => $settings['favicon_url'] ?? asset('favicon.svg'),
         ]]);
     }
 

@@ -69,10 +69,12 @@ class ApiWebClient
             $headers['HTTP_AUTHORIZATION'] = 'Bearer '.app(JwtTokenService::class)->issue($request->user());
         }
 
+        $requestParameters = $json ? $query : ($payload !== [] ? $payload : $query);
+
         $apiRequest = Request::create(
             '/api/v1/'.ltrim($path, '/'),
             $method,
-            $query,
+            $requestParameters,
             [],
             $files,
             $headers,

@@ -33,12 +33,22 @@ class PasswordResetNotification extends Notification
      */
     public function toMail(object $notifiable): MailMessage
     {
-        $url = url(route('password.reset', [
+        $resetPath = route('password.reset', [
             'token' => $this->token,
             'email' => $notifiable->getEmailForPasswordReset(),
-        ], false));
+        ], false);
+        $url = rtrim((string) config('app.url'), '/').'/'.ltrim($resetPath, '/');
 
         return (new MailMessage)
+            ->view('emails.password-action', [
+                'title' => 'Redefinir sua senha',
+                'greeting' => 'Olá, '.$notifiable->name.'!',
+                'intro' => 'Recebemos uma solicitação para redefinir a senha da sua conta GymControl.',
+                'actionText' => 'Redefinir minha senha',
+                'url' => $url,
+                'expires' => config('auth.passwords.users.expire'),
+                'securityText' => 'Se você não solicitou essa alteração, ignore este e-mail. Sua senha permanecerá a mesma.',
+            ])
             ->subject('Redefinição de senha | GymControl')
             ->greeting('Olá, '.$notifiable->name.'!')
             ->line('Recebemos uma solicitação para redefinir a senha da sua conta GymControl.')

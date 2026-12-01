@@ -33,12 +33,22 @@ class PasswordSetupNotification extends Notification
      */
     public function toMail(object $notifiable): MailMessage
     {
-        $url = url(route('password.reset', [
+        $resetPath = route('password.reset', [
             'token' => $this->token,
             'email' => $notifiable->getEmailForPasswordReset(),
-        ], false));
+        ], false);
+        $url = rtrim((string) config('app.url'), '/').'/'.ltrim($resetPath, '/');
 
         return (new MailMessage)
+            ->view('emails.password-action', [
+                'title' => 'Ative seu acesso',
+                'greeting' => 'Olá, '.$notifiable->name.'!',
+                'intro' => 'Seu acesso ao GymControl foi criado com sucesso. Defina sua senha para começar.',
+                'actionText' => 'Definir minha senha',
+                'url' => $url,
+                'expires' => config('auth.passwords.users.expire'),
+                'securityText' => 'Se você não esperava receber este convite, entre em contato com a administração da academia.',
+            ])
             ->subject('Defina sua senha | GymControl')
             ->greeting('Olá, '.$notifiable->name.'!')
             ->line('Seu acesso ao GymControl foi criado com sucesso.')

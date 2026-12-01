@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\UserRole;
 use App\Services\ApiWebClient;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -25,12 +26,19 @@ class EmployeeController extends Controller
 
     public function create(Request $request): View
     {
-        return view('employees.create', ['units' => $this->units($request)]);
+        return view('employees.create_profile', [
+            'units' => $this->units($request),
+            'roles' => [
+                'manager' => 'Gerente',
+                'financial' => 'Financeiro',
+                'receptionist' => 'Recepção',
+            ],
+        ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
-        $response = $this->api->send($request, 'POST', '/employees', $request->only(['name', 'email', 'role', 'unit_id', 'cpf', 'phone', 'gender', 'address', 'number', 'neighborhood', 'city', 'state', 'zip_code', 'active']));
+        $response = $this->api->send($request, 'POST', '/employees', $request->only(['name', 'email', 'role', 'unit_id', 'cpf', 'birth_date', 'phone', 'gender', 'address', 'number', 'neighborhood', 'city', 'state', 'zip_code', 'notes', 'active']));
         $resetLinkSent = (bool) ($response['reset_link_sent'] ?? false);
 
         return redirect()->route('employees.index')->with(
@@ -41,26 +49,42 @@ class EmployeeController extends Controller
         );
     }
 
-    public function show(Request $request, int $employee): View
+    public function show(Request $request, int $employee): View|RedirectResponse
     {
-        return view('employees.show', ['employee' => $this->employee($this->api->get($request, '/employees/'.$employee)['data'] ?? [])]);
+        try {
+            return view('employees.show', ['employee' => $this->employee($this->api->get($request, '/employees/'.$employee)['data'] ?? [])]);
+        } catch (HttpResponseException) {
+            return redirect()->route('employees.index')->with('error', 'Você não tem permissão para acessar este funcionário.');
+        }
     }
 
-    public function edit(Request $request, int $employee): View
+    public function edit(Request $request, int $employee): View|RedirectResponse
     {
-        return view('employees.edit', ['employee' => $this->employee($this->api->get($request, '/employees/'.$employee)['data'] ?? []), 'units' => $this->units($request)]);
+        try {
+            return view('employees.edit_student_style', ['employee' => $this->employee($this->api->get($request, '/employees/'.$employee)['data'] ?? []), 'units' => $this->units($request)]);
+        } catch (HttpResponseException) {
+            return redirect()->route('employees.index')->with('error', 'Você não tem permissão para editar este funcionário.');
+        }
     }
 
     public function update(Request $request, int $employee): RedirectResponse
     {
-        $this->api->send($request, 'PUT', '/employees/'.$employee, $request->only(['name', 'email', 'role', 'unit_id', 'cpf', 'phone', 'gender', 'address', 'number', 'neighborhood', 'city', 'state', 'zip_code', 'active']));
+        try {
+            $this->api->send($request, 'PUT', '/employees/'.$employee, $request->only(['name', 'email', 'role', 'unit_id', 'cpf', 'birth_date', 'phone', 'gender', 'address', 'number', 'neighborhood', 'city', 'state', 'zip_code', 'notes', 'active']));
+        } catch (HttpResponseException) {
+            return redirect()->route('employees.index')->with('error', 'VocÃª nÃ£o tem permissÃ£o para editar este funcionÃ¡rio.');
+        }
 
         return redirect()->route('employees.show', ['employee' => $employee])->with('success', 'Funcionário atualizado com sucesso.');
     }
 
     public function destroy(Request $request, int $employee): RedirectResponse
     {
-        $this->api->send($request, 'DELETE', '/employees/'.$employee);
+        try {
+            $this->api->send($request, 'DELETE', '/employees/'.$employee);
+        } catch (HttpResponseException) {
+            return redirect()->route('employees.index')->with('error', 'VocÃª nÃ£o tem permissÃ£o para excluir este funcionÃ¡rio.');
+        }
 
         return redirect()->route('employees.index')->with('success', 'Funcionário excluído com sucesso.');
     }

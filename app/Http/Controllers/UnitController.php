@@ -8,6 +8,7 @@ use App\Services\ApiWebClient;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Fluent;
 use Illuminate\View\View;
 
@@ -36,7 +37,10 @@ class UnitController extends Controller
 
     public function store(StoreUnitRequest $request): RedirectResponse
     {
-        $payload = app(ApiWebClient::class)->send($request, 'POST', '/units', $request->validated());
+        $data = $request->validated();
+        $payload = $request->allFiles() !== []
+            ? app(ApiWebClient::class)->sendMultipart($request, 'POST', '/units', Arr::except($data, ['logo_file', 'favicon_file']), $request->allFiles())
+            : app(ApiWebClient::class)->send($request, 'POST', '/units', $data);
         $id = $payload['data']['id'] ?? null;
 
         return redirect()->route('units.show', ['unit' => $id])->with('success', 'Unidade cadastrada com sucesso.');
@@ -60,7 +64,12 @@ class UnitController extends Controller
 
     public function update(UpdateUnitRequest $request, int $unit): RedirectResponse
     {
-        app(ApiWebClient::class)->send($request, 'PUT', '/units/'.$unit, $request->validated());
+        $data = $request->validated();
+        if ($request->allFiles() !== []) {
+            app(ApiWebClient::class)->sendMultipart($request, 'POST', '/units/'.$unit, Arr::except($data, ['logo_file', 'favicon_file']), $request->allFiles());
+        } else {
+            app(ApiWebClient::class)->send($request, 'PUT', '/units/'.$unit, $data);
+        }
 
         return redirect()->route('units.show', ['unit' => $unit])->with('success', 'Unidade atualizada com sucesso.');
     }

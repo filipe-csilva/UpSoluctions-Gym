@@ -4,7 +4,7 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="csrf-token" content="{{ csrf_token() }}">
-        <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
+        <link rel="icon" href="{{ $systemSettings['favicon_url'] ?? asset('favicon.svg') }}">
 
         <title>{{ config('app.name', 'GymControl') }}</title>
 
@@ -33,8 +33,11 @@
                     <div style="text-align: center; color: white; max-width: 32rem; width: 100%;">
                         <!-- Logo da Academia -->
                         <div style="margin-bottom: 1.5rem; position: relative;">
-                            <div style="width: 120px; height: 120px; margin: 0 auto; background: linear-gradient(135deg, #ef4444, #dc2626); border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 20px 60px rgba(239, 68, 68, 0.4);">
+                            <div style="width: {{ filled($systemSettings['brand_logo_path'] ?? null) ? '240px' : '120px' }}; height: {{ filled($systemSettings['brand_logo_path'] ?? null) ? '120px' : '120px' }}; margin: 0 auto; background: {{ filled($systemSettings['brand_logo_path'] ?? null) ? 'transparent' : 'linear-gradient(135deg, #ef4444, #dc2626)' }}; border-radius: {{ filled($systemSettings['brand_logo_path'] ?? null) ? '0' : '50%' }}; display: flex; align-items: center; justify-content: center; box-shadow: {{ filled($systemSettings['brand_logo_path'] ?? null) ? 'none' : '0 20px 60px rgba(239, 68, 68, 0.4)' }};">
                                 <!-- Ícone de Haltere -->
+                                @if (filled($systemSettings['brand_logo_path'] ?? null))
+                                    <img src="{{ $systemSettings['brand_logo_url'] ?? '' }}" alt="{{ $systemSettings['company_name'] ?? 'GymControl' }}" style="max-width: 240px; max-height: 120px; object-fit: contain;">
+                                @else
                                 <svg style="width: 70px; height: 70px; color: white;" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
                                     <rect x="10" y="35" width="12" height="30" rx="2" fill="white" stroke="none"/>
                                     <rect x="78" y="35" width="12" height="30" rx="2" fill="white" stroke="none"/>
@@ -42,6 +45,7 @@
                                     <circle cx="16" cy="50" r="4" fill="none" stroke="white" stroke-width="3"/>
                                     <circle cx="84" cy="50" r="4" fill="none" stroke="white" stroke-width="3"/>
                                 </svg>
+                                @endif
                             </div>
                         </div>
                         
@@ -95,7 +99,10 @@
                 <div style="width: 100%; max-width: 28rem;">
                     <!-- Logo mobile -->
                     <div class="guest-mobile-brand" style="text-align: center; margin-bottom: 2.5rem; display: block;">
-                        <div style="width: 64px; height: 64px; margin: 0 auto 0.75rem; background: linear-gradient(135deg, #ef4444, #dc2626); border-radius: 50%; display: flex; align-items: center; justify-content: center; box-shadow: 0 10px 30px rgba(239, 68, 68, 0.2);">
+                        <div style="width: {{ filled($systemSettings['brand_logo_path'] ?? null) ? '150px' : '64px' }}; height: {{ filled($systemSettings['brand_logo_path'] ?? null) ? '64px' : '64px' }}; margin: 0 auto 0.75rem; background: {{ filled($systemSettings['brand_logo_path'] ?? null) ? 'transparent' : 'linear-gradient(135deg, #ef4444, #dc2626)' }}; border-radius: {{ filled($systemSettings['brand_logo_path'] ?? null) ? '0' : '50%' }}; display: flex; align-items: center; justify-content: center; box-shadow: {{ filled($systemSettings['brand_logo_path'] ?? null) ? 'none' : '0 10px 30px rgba(239, 68, 68, 0.2)' }};">
+                            @if (filled($systemSettings['brand_logo_path'] ?? null))
+                                <img src="{{ $systemSettings['brand_logo_url'] ?? '' }}" alt="{{ $systemSettings['company_name'] ?? 'GymControl' }}" style="max-width: 150px; max-height: 64px; object-fit: contain;">
+                            @else
                             <svg style="width: 36px; height: 36px; color: white;" viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
                                 <rect x="10" y="35" width="12" height="30" rx="2" fill="white" stroke="none"/>
                                 <rect x="78" y="35" width="12" height="30" rx="2" fill="white" stroke="none"/>
@@ -103,6 +110,7 @@
                                 <circle cx="16" cy="50" r="4" fill="none" stroke="white" stroke-width="3"/>
                                 <circle cx="84" cy="50" r="4" fill="none" stroke="white" stroke-width="3"/>
                             </svg>
+                            @endif
                         </div>
                         <h2 style="font-size: 1.5rem; font-weight: 700; color: #0f172a;">
                             <span style="color: #0f172a;">Gym</span><span style="color: #ef4444;">Control</span>

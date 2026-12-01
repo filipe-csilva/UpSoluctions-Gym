@@ -10,6 +10,8 @@ use App\Http\Resources\Api\V1\UnitResource;
 use App\Models\Unit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Storage;
 
 class UnitController extends Controller
 {
@@ -45,21 +47,31 @@ class UnitController extends Controller
     public function store(StoreUnitRequest $request): JsonResponse
     {
         $this->authorizeWrite($request);
+        $data = $request->validated();
+        $files = Arr::only($data, ['logo_file', 'favicon_file']);
+        $unit = Unit::create(Arr::except($data, array_keys($files)));
+        if ($request->user()->role === UserRole::MANAGER) {
+            $unit->managers()->syncWithoutDetaching([$request->user()->id]);
+        }
+        $this->storeBranding($unit, $files);
 
-        return (new UnitResource(Unit::create($request->validated())))->response()->setStatusCode(201);
+        return (new UnitResource($unit->fresh()->loadCount('users')))->response()->setStatusCode(201);
     }
 
     public function update(UpdateUnitRequest $request, Unit $unit): UnitResource
     {
-        $this->authorizeWrite($request);
-        $unit->update($request->validated());
+        $this->authorizeWrite($request, $unit);
+        $data = $request->validated();
+        $files = Arr::only($data, ['logo_file', 'favicon_file']);
+        $unit->update(Arr::except($data, array_keys($files)));
+        $this->storeBranding($unit, $files);
 
         return new UnitResource($unit->fresh()->loadCount('users'));
     }
 
     public function destroy(Request $request, Unit $unit): JsonResponse
     {
-        $this->authorizeWrite($request);
+        abort_unless($request->user()->role === UserRole::ADMIN, 403);
         abort_if($unit->users()->exists() || $unit->managers()->exists(), 422, 'Unidade vinculada a usuários ou managers não pode ser excluída.');
         $unit->delete();
 
@@ -71,8 +83,32 @@ class UnitController extends Controller
         abort_unless(in_array($request->user()->role, [UserRole::ADMIN, UserRole::MANAGER, UserRole::TEACHER, UserRole::STUDENT], true), 403);
     }
 
-    private function authorizeWrite(Request $request): void
+    private function authorizeWrite(Request $request, ?Unit $unit = null): void
     {
-        abort_unless($request->user()->role === UserRole::ADMIN, 403);
+        $user = $request->user();
+
+        abort_unless(
+            $user->role === UserRole::ADMIN
+            || ($user->role === UserRole::MANAGER && ($unit === null || in_array((int) $unit->id, $user->accessibleUnitIds(), true))),
+            403,
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $files
+     */
+    private function storeBranding(Unit $unit, array $files): void
+    {
+        foreach (['logo_file' => 'logo_path', 'favicon_file' => 'favicon_path'] as $upload => $column) {
+            if (! isset($files[$upload])) {
+                continue;
+            }
+
+            if (filled($unit->{$column})) {
+                Storage::disk('public')->delete($unit->{$column});
+            }
+
+            $unit->update([$column => $files[$upload]->store('units/'.$unit->id, 'public')]);
+        }
     }
 }

@@ -57,7 +57,7 @@ class TeacherController extends Controller
         $teacher = DB::transaction(function () use ($data): TeacherProfile {
             $user = User::create(['name' => $data['name'], 'email' => $data['email'], 'password' => Str::random(64), 'unit_id' => $data['unit_id'], 'role' => UserRole::TEACHER, 'active' => true]);
 
-            return TeacherProfile::create(['user_id' => $user->id, ...collect($data)->except(['name', 'email', 'unit_id'])->all()]);
+            return TeacherProfile::create(['user_id' => $user->id, 'active' => true, ...collect($data)->except(['name', 'email', 'unit_id'])->all()]);
         });
         ActivityLog::record('created', $teacher, 'Instrutor cadastrado.');
 
