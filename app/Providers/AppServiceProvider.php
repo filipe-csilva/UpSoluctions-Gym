@@ -2,17 +2,21 @@
 
 namespace App\Providers;
 
+use App\Enums\UserRole;
 use App\Models\Attendance;
 use App\Models\Enrollment;
+use App\Models\Plan;
 use App\Models\StudentProfile;
 use App\Models\TeacherProfile;
 use App\Models\User;
 use App\Policies\AttendancePolicy;
 use App\Policies\EnrollmentPolicy;
+use App\Policies\PlanPolicy;
 use App\Policies\StudentPolicy;
 use App\Policies\TeacherPolicy;
 use App\Policies\UserPolicy;
 use App\Services\BrandingService;
+use Closure;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\View;
@@ -53,57 +57,48 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(TeacherProfile::class, TeacherPolicy::class);
         Gate::policy(Enrollment::class, EnrollmentPolicy::class);
         Gate::policy(Attendance::class, AttendancePolicy::class);
+        Gate::policy(Plan::class, PlanPolicy::class);
         Gate::policy(User::class, UserPolicy::class);
 
-        Gate::define('view-dashboard', function ($user): bool {
-            return in_array($user->role?->value, ['admin', 'manager', 'teacher', 'student'], true);
-        });
+        $this->defineGates();
+    }
 
-        Gate::define('view-cadastros', function ($user): bool {
-            return in_array($user->role?->value, ['admin', 'manager'], true);
-        });
+    /**
+     * Register the role-based abilities used by routes, menus and views.
+     */
+    private function defineGates(): void
+    {
+        $allow = static fn (UserRole ...$roles): Closure => static fn (User $user): bool => in_array($user->role, $roles, true);
 
-        Gate::define('view-students', function ($user): bool {
-            return $user->role?->value === 'admin' || $user->role?->value === 'manager';
-        });
-
-        Gate::define('view-teachers', function ($user): bool {
-            return $user->role?->value === 'admin' || $user->role?->value === 'manager';
-        });
-
-        Gate::define('view-units', function ($user): bool {
-            return in_array($user->role?->value, ['admin', 'manager'], true);
-        });
-
-        Gate::define('view-employees', function ($user): bool {
-            return in_array($user->role?->value, ['admin', 'manager'], true);
-        });
-
-        Gate::define('view-plans', function ($user): bool {
-            return in_array($user->role?->value, ['admin', 'manager'], true);
-        });
-
-        Gate::define('view-enrollments', fn ($user): bool => in_array($user->role?->value, ['admin', 'manager'], true));
-        Gate::define('view-financial', fn ($user): bool => in_array($user->role?->value, ['admin', 'manager'], true));
-        Gate::define('view-student-financial', fn ($user): bool => $user->role?->value === 'student');
-        Gate::define('view-attendances', fn ($user): bool => in_array($user->role?->value, ['admin', 'manager', 'teacher'], true));
-        Gate::define('view-exercises', fn ($user): bool => in_array($user->role?->value, ['admin', 'manager', 'teacher'], true));
-        Gate::define('view-workout-plans', fn ($user): bool => in_array($user->role?->value, ['admin', 'manager', 'teacher'], true));
-        Gate::define('view-assessments', fn ($user): bool => in_array($user->role?->value, ['admin', 'manager', 'teacher'], true));
-        Gate::define('view-teacher-students', fn ($user): bool => $user->role?->value === 'teacher');
-        Gate::define('view-student-enrollment', fn ($user): bool => $user->role?->value === 'student');
-        Gate::define('view-student-workout', fn ($user): bool => $user->role?->value === 'student');
-        Gate::define('view-student-attendance', fn ($user): bool => $user->role?->value === 'student');
-        Gate::define('view-announcements', fn ($user): bool => in_array($user->role?->value, ['admin', 'manager', 'teacher', 'student', 'financial'], true));
-        Gate::define('manage-announcements', fn ($user): bool => in_array($user->role?->value, ['admin', 'manager'], true));
-        Gate::define('view-messages', fn ($user): bool => in_array($user->role?->value, ['admin', 'manager', 'teacher', 'student', 'financial'], true));
-        Gate::define('view-reports', fn ($user): bool => in_array($user->role?->value, ['admin', 'manager'], true));
-        Gate::define('manage-users', fn ($user): bool => in_array($user->role?->value, ['admin', 'manager'], true));
-        Gate::define('manage-settings', fn ($user): bool => $user->role?->value === 'admin');
-
-        // Gates Students
-        Gate::define('students-show', function ($user): bool {
-            return $user->role?->value === 'student';
-        });
+        Gate::define('view-dashboard', $allow(UserRole::ADMIN, UserRole::MANAGER, UserRole::TEACHER, UserRole::STUDENT));
+        Gate::define('view-cadastros', $allow(UserRole::ADMIN, UserRole::MANAGER));
+        Gate::define('view-students', $allow(UserRole::ADMIN, UserRole::MANAGER));
+        Gate::define('delete-students', $allow(UserRole::ADMIN, UserRole::MANAGER));
+        Gate::define('students-show', $allow(UserRole::STUDENT));
+        Gate::define('view-teachers', $allow(UserRole::ADMIN, UserRole::MANAGER));
+        Gate::define('delete-teachers', $allow(UserRole::ADMIN));
+        Gate::define('view-units', $allow(UserRole::ADMIN));
+        Gate::define('view-employees', $allow(UserRole::ADMIN, UserRole::MANAGER));
+        Gate::define('delete-employees', $allow(UserRole::ADMIN));
+        Gate::define('view-plans', $allow(UserRole::ADMIN, UserRole::MANAGER));
+        Gate::define('view-enrollments', $allow(UserRole::ADMIN, UserRole::MANAGER));
+        Gate::define('view-financial', $allow(UserRole::ADMIN, UserRole::MANAGER));
+        Gate::define('reverse-financial-payments', $allow(UserRole::ADMIN));
+        Gate::define('view-student-financial', $allow(UserRole::STUDENT));
+        Gate::define('view-attendances', $allow(UserRole::ADMIN, UserRole::MANAGER, UserRole::TEACHER));
+        Gate::define('view-exercises', $allow(UserRole::ADMIN, UserRole::MANAGER, UserRole::TEACHER));
+        Gate::define('manage-exercises', $allow(UserRole::ADMIN, UserRole::MANAGER, UserRole::TEACHER));
+        Gate::define('view-workout-plans', $allow(UserRole::ADMIN, UserRole::MANAGER, UserRole::TEACHER));
+        Gate::define('view-assessments', $allow(UserRole::ADMIN, UserRole::MANAGER, UserRole::TEACHER));
+        Gate::define('view-teacher-students', $allow(UserRole::TEACHER));
+        Gate::define('view-student-enrollment', $allow(UserRole::STUDENT));
+        Gate::define('view-student-workout', $allow(UserRole::STUDENT));
+        Gate::define('view-student-attendance', $allow(UserRole::STUDENT));
+        Gate::define('view-announcements', $allow(...UserRole::cases()));
+        Gate::define('manage-announcements', $allow(UserRole::ADMIN, UserRole::MANAGER));
+        Gate::define('view-messages', $allow(...UserRole::cases()));
+        Gate::define('view-reports', $allow(UserRole::ADMIN, UserRole::MANAGER));
+        Gate::define('manage-users', $allow(UserRole::ADMIN, UserRole::MANAGER));
+        Gate::define('manage-settings', $allow(UserRole::ADMIN));
     }
 }

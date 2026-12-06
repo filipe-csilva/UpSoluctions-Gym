@@ -4,7 +4,6 @@ use App\Enums\UserRole;
 use App\Models\EmployeeProfile;
 use App\Models\Unit;
 use App\Models\User;
-use App\Notifications\PasswordResetNotification;
 use App\Notifications\PasswordSetupNotification;
 use App\Services\JwtTokenService;
 use Illuminate\Support\Facades\Notification;
@@ -104,5 +103,5 @@ it('allows a manager to register an instructor in a controlled unit', function (
 
     $response->assertCreated();
     expect(User::where('email', 'instrutor.centro@example.com')->value('role'))->toBe(UserRole::TEACHER);
-    Notification::assertSentTo(User::where('email', 'instrutor.centro@example.com')->firstOrFail(), PasswordResetNotification::class);
+    Notification::assertSentTo(User::where('email', 'instrutor.centro@example.com')->firstOrFail(), PasswordSetupNotification::class);
 });

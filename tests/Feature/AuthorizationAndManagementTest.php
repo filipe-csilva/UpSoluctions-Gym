@@ -40,29 +40,12 @@ it('allows managers to edit non-administrators but not administrators', function
     ])->assertForbidden();
 });
 
-it('allows managers to access unit and instructor registration', function () {
+it('prevents managers from accessing unit registration', function () {
     $manager = User::factory()->create(['role' => UserRole::MANAGER]);
 
-    $this->actingAs($manager)->get(route('units.index'))->assertOk();
-    $this->actingAs($manager)->get(route('units.create'))->assertOk();
+    $this->actingAs($manager)->get(route('units.index'))->assertForbidden();
+    $this->actingAs($manager)->get(route('units.create'))->assertForbidden();
     $this->actingAs($manager)->get(route('teachers.create'))->assertOk();
-});
-
-it('allows a manager to create a unit and links it to the manager', function () {
-    config(['jwt.secret' => str_repeat('test-secret-', 8), 'jwt.ttl' => 60]);
-    $managerUnit = Unit::create(['name' => 'Unidade Centro', 'code' => 'CENTRO', 'active' => true]);
-    $manager = User::factory()->create(['role' => UserRole::MANAGER, 'unit_id' => $managerUnit->id]);
-    $token = app(JwtTokenService::class)->issue($manager);
-
-    $response = $this->withHeader('Authorization', 'Bearer '.$token)->postJson('/api/v1/units', [
-        'name' => 'Unidade Norte',
-        'code' => 'NORTE',
-        'active' => true,
-    ]);
-
-    $response->assertCreated();
-    $unit = Unit::where('code', 'NORTE')->firstOrFail();
-    expect($manager->managedUnits()->whereKey($unit)->exists())->toBeTrue();
 });
 
 it('does not expose students from another unit to a manager', function () {

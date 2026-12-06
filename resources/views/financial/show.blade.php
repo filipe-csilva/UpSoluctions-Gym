@@ -8,7 +8,7 @@
         <div class="d-flex gap-2">
             <a href="{{ route('financial.index') }}" class="btn btn-secondary">Voltar</a>
             <a href="{{ route('financial.audit', $transaction->id) }}" class="btn btn-outline-info">Auditoria</a>
-            @if ($transaction->transaction_type === 'expense' && $transaction->enrollment_id === null && in_array(auth()->user()->role?->value, ['admin', 'manager'], true))
+            @if ($transaction->transaction_type === 'expense' && $transaction->enrollment_id === null)
                 <a href="{{ route('financial.edit', $transaction->id) }}" class="btn btn-outline-primary"><i class="bi bi-pencil"></i> Editar despesa</a>
             @endif
             @if ($transaction->status !== 'paid')
@@ -17,7 +17,7 @@
             @if ($transaction->status === 'paid')
                 <a href="{{ route('financial.receipt', ['financial' => $transaction->id, 'format' => 'a4']) }}" target="_blank" class="btn btn-outline-success"><i class="bi bi-receipt"></i> Recibo</a>
             @endif
-            @if ($transaction->status === 'paid' && auth()->user()->role?->value === 'admin')
+            @if ($transaction->status === 'paid' && auth()->user()->can('reverse-financial-payments'))
                 <form method="POST" action="{{ route('financial.reverse', $transaction->id) }}" onsubmit="return confirm('Deseja estornar este pagamento?')">
                     @csrf
                     <button class="btn btn-outline-danger"><i class="bi bi-arrow-counterclockwise"></i> Estornar pagamento</button>

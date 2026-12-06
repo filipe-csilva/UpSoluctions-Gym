@@ -11,11 +11,10 @@ use App\Models\ActivityLog;
 use App\Models\StudentProfile;
 use App\Models\Unit;
 use App\Models\User;
-use App\Notifications\PasswordSetupNotification;
+use App\Services\PasswordSetupService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 
 class StudentController extends Controller
@@ -69,7 +68,7 @@ class StudentController extends Controller
         return response()->json(['data' => ['units' => $units]]);
     }
 
-    public function store(StoreStudentRequest $request): JsonResponse
+    public function store(StoreStudentRequest $request, PasswordSetupService $passwordSetup): JsonResponse
     {
         abort_unless(in_array($request->user()->role, [UserRole::ADMIN, UserRole::MANAGER], true), 403);
         $data = $request->validated();
@@ -80,11 +79,9 @@ class StudentController extends Controller
             return StudentProfile::create(['user_id' => $user->id, ...collect($data)->except(['name', 'email', 'unit_id', 'active'])->all()]);
         });
         ActivityLog::record('created', $student, 'Aluno cadastrado.', ['attributes' => $student->only(['user_id', 'cpf'])]);
-        $student->load('user');
-        $token = Password::broker()->createToken($student->user);
-        $student->user->notify(new PasswordSetupNotification($token));
+        $resetLinkSent = $passwordSetup->send($student->user);
 
-        return (new StudentResource($student->load('user.unit')))->additional(['reset_link_sent' => true])->response()->setStatusCode(201);
+        return (new StudentResource($student->load('user.unit')))->additional(['reset_link_sent' => $resetLinkSent])->response()->setStatusCode(201);
     }
 
     public function update(UpdateStudentRequest $request, StudentProfile $student): JsonResponse

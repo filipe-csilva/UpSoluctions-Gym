@@ -47,7 +47,7 @@
 - [x] Job operacional para processamento em segundo plano.
 - [x] CI configurado com PHP 8.4, SQLite e execução automática dos testes.
 - [x] Manifesto PWA e service worker disponíveis.
-- [x] 70 testes e 202 asserções aprovados localmente.
+- [x] 107 testes e 353 asserções aprovados localmente.
 
 ## Atualizacao - 02/10/2026
 

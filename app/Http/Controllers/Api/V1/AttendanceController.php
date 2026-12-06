@@ -10,6 +10,7 @@ use App\Models\ActivityLog;
 use App\Models\Attendance;
 use App\Models\StudentProfile;
 use App\Models\Unit;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -18,9 +19,10 @@ class AttendanceController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
+        abort_unless(in_array($user->role, [UserRole::ADMIN, UserRole::MANAGER, UserRole::TEACHER, UserRole::STUDENT], true), 403);
         $items = Attendance::query()->with(['student.user:id,name', 'unit:id,name'])
-            ->when($user->role?->value === 'student', fn ($query) => $query->where('student_id', $user->studentProfile?->id))
-            ->when($user->role?->value === 'teacher', fn ($query) => $query->where('unit_id', $user->unit_id))
+            ->when($user->role === UserRole::STUDENT, fn ($query) => $query->where('student_id', $user->studentProfile?->id))
+            ->when($this->isUnitScoped($user), fn ($query) => $query->whereIn('unit_id', $user->accessibleUnitIds()))
             ->when($request->filled('date'), fn ($query) => $query->whereDate('date', $request->date('date')))
             ->when($request->filled('search'), fn ($query) => $query->whereHas('student.user', fn ($userQuery) => $userQuery->where('name', 'like', '%'.$request->string('search')->toString().'%')))
             ->when($request->filled('student_id'), fn ($query) => $query->where('student_id', $request->integer('student_id')))
@@ -32,8 +34,17 @@ class AttendanceController extends Controller
     public function options(Request $request): JsonResponse
     {
         $user = $request->user();
-        $students = StudentProfile::query()->with('user')->whereHas('user', fn ($query) => $query->where('active', true)->when($user->role?->value === 'teacher', fn ($scope) => $scope->where('unit_id', $user->unit_id)))->get()->map(fn (StudentProfile $student): array => ['id' => $student->id, 'name' => $student->user?->name])->values();
-        $units = Unit::query()->where('active', true)->orderBy('name')->get(['id', 'name']);
+        abort_unless(in_array($user->role, [UserRole::ADMIN, UserRole::MANAGER, UserRole::TEACHER, UserRole::STUDENT], true), 403);
+        $unitScoped = $this->isUnitScoped($user);
+        $students = $user->role === UserRole::STUDENT
+            ? collect()
+            : StudentProfile::query()->with('user')
+                ->whereHas('user', fn ($query) => $query->where('active', true)->when($unitScoped, fn ($scope) => $scope->whereIn('unit_id', $user->accessibleUnitIds())))
+                ->get()
+                ->map(fn (StudentProfile $student): array => ['id' => $student->id, 'name' => $student->user?->name])
+                ->sortBy('name')
+                ->values();
+        $units = Unit::query()->where('active', true)->when($unitScoped, fn ($query) => $query->whereIn('id', $user->accessibleUnitIds()))->orderBy('name')->get(['id', 'name']);
 
         return response()->json(['data' => ['students' => $students, 'units' => $units]]);
     }
@@ -80,6 +91,14 @@ class AttendanceController extends Controller
     private function data(Attendance $attendance): array
     {
         return ['id' => $attendance->id, 'date' => $attendance->date?->toDateString(), 'entry_time' => $attendance->entry_time, 'exit_time' => $attendance->exit_time, 'type' => $attendance->type, 'notes' => $attendance->notes, 'student' => ['id' => $attendance->student_id, 'name' => $attendance->student?->user?->name], 'unit' => ['id' => $attendance->unit_id, 'name' => $attendance->unit?->name]];
+    }
+
+    /**
+     * Managers and teachers only manage attendances of the units they belong to.
+     */
+    private function isUnitScoped(User $user): bool
+    {
+        return in_array($user->role, [UserRole::MANAGER, UserRole::TEACHER], true);
     }
 
     private function authorizeStudent(Request $request, StudentProfile $student): void

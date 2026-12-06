@@ -50,9 +50,6 @@ class UnitController extends Controller
         $data = $request->validated();
         $files = Arr::only($data, ['logo_file', 'favicon_file']);
         $unit = Unit::create(Arr::except($data, array_keys($files)));
-        if ($request->user()->role === UserRole::MANAGER) {
-            $unit->managers()->syncWithoutDetaching([$request->user()->id]);
-        }
         $this->storeBranding($unit, $files);
 
         return (new UnitResource($unit->fresh()->loadCount('users')))->response()->setStatusCode(201);
@@ -73,6 +70,7 @@ class UnitController extends Controller
     {
         abort_unless($request->user()->role === UserRole::ADMIN, 403);
         abort_if($unit->users()->exists() || $unit->managers()->exists(), 422, 'Unidade vinculada a usuários ou managers não pode ser excluída.');
+        abort_if($unit->plans()->exists(), 422, 'Unidade com planos próprios não pode ser excluída.');
         $unit->delete();
 
         return response()->json(['message' => 'Unidade excluída.']);
@@ -85,13 +83,7 @@ class UnitController extends Controller
 
     private function authorizeWrite(Request $request, ?Unit $unit = null): void
     {
-        $user = $request->user();
-
-        abort_unless(
-            $user->role === UserRole::ADMIN
-            || ($user->role === UserRole::MANAGER && ($unit === null || in_array((int) $unit->id, $user->accessibleUnitIds(), true))),
-            403,
-        );
+        abort_unless($request->user()->role === UserRole::ADMIN, 403);
     }
 
     /**

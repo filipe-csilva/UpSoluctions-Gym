@@ -107,8 +107,10 @@ paths:
     put: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Edita unidade, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'200': {description: Unidade atualizada}}}
     delete: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Exclui unidade, responses: {'200': {description: Unidade excluida}}}
   /plans:
-    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Lista planos, responses: {'200': {description: Planos}}}
-    post: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Cadastra plano, requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'201': {description: Plano criado}}}
+    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Lista planos (manager ve os gerais e os das suas unidades), parameters: [{name: unit_id, in: query, required: false, schema: {type: integer}, description: Planos oferecidos pela unidade}], responses: {'200': {description: Planos}}}
+    post: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Cadastra plano (unit_id nulo = todas as unidades, somente admin), requestBody: {$ref: '#/components/requestBodies/JsonData'}, responses: {'201': {description: Plano criado}}}
+  /plans/options:
+    get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Unidades disponiveis para o cadastro de planos, responses: {'200': {description: Opcoes}}}
   /plans/{plan}:
     parameters: [{$ref: '#/components/parameters/PlanId'}]
     get: {tags: [Cadastros], security: [{bearerAuth: []}], summary: Consulta plano, responses: {'200': {description: Plano}}}

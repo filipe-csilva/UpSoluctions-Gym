@@ -56,6 +56,7 @@ Route::prefix('v1')->group(function (): void {
         Route::put('/units/{unit}', [UnitController::class, 'update']);
         Route::delete('/units/{unit}', [UnitController::class, 'destroy']);
         Route::get('/plans', [PlanController::class, 'index']);
+        Route::get('/plans/options', [PlanController::class, 'options']);
         Route::post('/plans', [PlanController::class, 'store']);
         Route::get('/plans/{plan}', [PlanController::class, 'show']);
         Route::put('/plans/{plan}', [PlanController::class, 'update']);

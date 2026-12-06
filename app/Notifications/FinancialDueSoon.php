@@ -4,9 +4,10 @@ namespace App\Notifications;
 
 use App\Models\FinancialTransaction;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
 
-class FinancialDueSoon extends Notification
+class FinancialDueSoon extends Notification implements ShouldQueue
 {
     use Queueable;
 

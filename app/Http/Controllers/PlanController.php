@@ -9,6 +9,7 @@ use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Fluent;
 use Illuminate\View\View;
 
@@ -16,7 +17,7 @@ class PlanController extends Controller
 {
     public function index(Request $request): View
     {
-        $payload = app(ApiWebClient::class)->get($request, '/plans', $request->only(['search', 'active', 'page']));
+        $payload = app(ApiWebClient::class)->get($request, '/plans', $request->only(['search', 'active', 'unit_id', 'page']));
         $items = collect($payload['data'] ?? [])->map(fn (array $item): Fluent => $this->hydratePlan($item));
         $meta = $payload['meta'] ?? [];
         $plans = new LengthAwarePaginator(
@@ -27,12 +28,12 @@ class PlanController extends Controller
             ['path' => LengthAwarePaginator::resolveCurrentPath()],
         );
 
-        return view('plans.index', compact('plans'));
+        return view('plans.index', ['plans' => $plans, ...$this->formOptions($request)]);
     }
 
-    public function create(): View
+    public function create(Request $request): View
     {
-        return view('plans.create', ['plan' => new Fluent(['active' => true, 'installments' => 1])]);
+        return view('plans.create', ['plan' => new Fluent(['active' => true, 'installments' => 1]), ...$this->formOptions($request)]);
     }
 
     public function store(StorePlanRequest $request): RedirectResponse
@@ -55,8 +56,9 @@ class PlanController extends Controller
     {
         $payload = app(ApiWebClient::class)->get($request, '/plans/'.$plan);
         $plan = $this->hydratePlan($payload['data'] ?? []);
+        abort_unless($plan->can_manage, 403);
 
-        return view('plans.edit', compact('plan'));
+        return view('plans.edit', ['plan' => $plan, ...$this->formOptions($request)]);
     }
 
     public function update(UpdatePlanRequest $request, int $plan): RedirectResponse
@@ -71,6 +73,19 @@ class PlanController extends Controller
         app(ApiWebClient::class)->send($request, 'DELETE', '/plans/'.$plan);
 
         return redirect()->route('plans.index')->with('success', 'Plano excluído com sucesso.');
+    }
+
+    /**
+     * @return array{units: Collection<int, Fluent>, canShareBetweenUnits: bool}
+     */
+    private function formOptions(Request $request): array
+    {
+        $data = app(ApiWebClient::class)->get($request, '/plans/options')['data'] ?? [];
+
+        return [
+            'units' => collect($data['units'] ?? [])->map(static fn (array $unit): Fluent => new Fluent($unit)),
+            'canShareBetweenUnits' => (bool) ($data['can_share_between_units'] ?? false),
+        ];
     }
 
     /**
@@ -92,6 +107,8 @@ class PlanController extends Controller
         $plan->promotion_end_date = $end;
         $plan->promotion_active = $active;
         $plan->promotional_price = round(max(0, $price - $discount), 2);
+        $plan->unit = isset($data['unit']) && is_array($data['unit']) ? new Fluent($data['unit']) : null;
+        $plan->can_manage = (bool) ($data['can_manage'] ?? false);
 
         return $plan;
     }

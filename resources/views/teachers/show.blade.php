@@ -9,11 +9,13 @@
             <a href="{{ route('teachers.index') }}" class="btn btn-secondary"><i class="bi bi-arrow-left"></i> Voltar</a>
             <a href="{{ route('teachers.students', $teacher->id) }}" class="btn btn-info"><i class="bi bi-people"></i> Alunos vinculados</a>
             <a href="{{ route('teachers.edit', $teacher->id) }}" class="btn btn-primary"><i class="bi bi-pencil"></i> Editar</a>
-            <form method="POST" action="{{ route('teachers.destroy', $teacher->id) }}" onsubmit="return confirm('Deseja excluir este instrutor?')">
-                @csrf
-                @method('DELETE')
-                <button type="submit" class="btn btn-danger" title="Excluir instrutor"><i class="bi bi-trash"></i> Excluir</button>
-            </form>
+            @can('delete-teachers')
+                <form method="POST" action="{{ route('teachers.destroy', $teacher->id) }}" onsubmit="return confirm('Deseja excluir este instrutor?')">
+                    @csrf
+                    @method('DELETE')
+                    <button type="submit" class="btn btn-danger" title="Excluir instrutor"><i class="bi bi-trash"></i> Excluir</button>
+                </form>
+            @endcan
         </div>
     </div>
 @stop

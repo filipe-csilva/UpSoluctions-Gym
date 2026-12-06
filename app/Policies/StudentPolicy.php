@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\UserRole;
 use App\Models\StudentProfile;
 use App\Models\User;
 
@@ -12,7 +13,7 @@ class StudentPolicy
      */
     public function viewAny(User $user): bool
     {
-        return in_array($user->role?->value, ['admin', 'manager'], true);
+        return in_array($user->role, [UserRole::ADMIN, UserRole::MANAGER], true);
     }
 
     /**
@@ -20,9 +21,9 @@ class StudentPolicy
      */
     public function view(User $user, StudentProfile $studentProfile): bool
     {
-        return $user->role?->value === 'admin'
+        return $user->role === UserRole::ADMIN
             || $user->id === $studentProfile->user_id
-            || in_array((int) $studentProfile->user?->unit_id, $user->accessibleUnitIds(), true);
+            || ($user->role === UserRole::MANAGER && in_array((int) $studentProfile->user?->unit_id, $user->accessibleUnitIds(), true));
     }
 
     /**
@@ -30,7 +31,7 @@ class StudentPolicy
      */
     public function create(User $user): bool
     {
-        return in_array($user->role?->value, ['admin', 'manager'], true);
+        return in_array($user->role, [UserRole::ADMIN, UserRole::MANAGER], true);
     }
 
     /**
@@ -38,7 +39,7 @@ class StudentPolicy
      */
     public function update(User $user, StudentProfile $studentProfile): bool
     {
-        return $this->view($user, $studentProfile) && in_array($user->role?->value, ['admin', 'manager'], true);
+        return $this->view($user, $studentProfile) && in_array($user->role, [UserRole::ADMIN, UserRole::MANAGER], true);
     }
 
     /**
@@ -46,7 +47,7 @@ class StudentPolicy
      */
     public function delete(User $user, StudentProfile $studentProfile): bool
     {
-        return $user->role?->value === 'admin';
+        return $this->update($user, $studentProfile);
     }
 
     /**

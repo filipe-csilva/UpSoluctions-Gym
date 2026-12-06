@@ -14,6 +14,8 @@ class PlanResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            'unit_id' => $this->unit_id,
+            'unit' => $this->whenLoaded('unit', fn (): ?array => $this->unit ? ['id' => $this->unit->id, 'name' => $this->unit->name] : null),
             'name' => $this->name,
             'description' => $this->description,
             'duration_months' => $this->duration_months,
@@ -24,6 +26,7 @@ class PlanResource extends JsonResource
             'promotion_start_date' => $this->promotion_start_date?->toDateString(),
             'promotion_end_date' => $this->promotion_end_date?->toDateString(),
             'active' => (bool) $this->active,
+            'can_manage' => (bool) $request->user()?->can('update', $this->resource),
         ];
     }
 }

@@ -4,13 +4,13 @@
 @section('content_header')
     <div class="d-flex justify-content-between align-items-center">
         <h1>Editar instrutor</h1>
-        <a href="{{ route('teachers.show', $teacher) }}" class="btn btn-secondary">Voltar</a>
+        <a href="{{ route('teachers.show', $teacher->id) }}" class="btn btn-secondary">Voltar</a>
     </div>
 @stop
 
 @section('content')
     <x-alerts />
-    <form method="POST" action="{{ route('teachers.update', $teacher) }}" data-viacep>
+    <form method="POST" action="{{ route('teachers.update', $teacher->id) }}" data-viacep>
         @csrf
         @method('PUT')
         <div class="card card-primary mb-3"><div class="card-header"><h3 class="card-title">Dados do instrutor</h3></div><div class="card-body"><div class="row g-3">
@@ -33,6 +33,6 @@
             <div class="col-12"><label class="form-label">Observações</label><textarea name="notes" class="form-control" rows="3">{{ old('notes', $teacher->notes) }}</textarea></div>
         </div></div></div>
         <button class="btn btn-success"><i class="bi bi-check-lg"></i> Salvar alterações</button>
-        <a href="{{ route('teachers.show', $teacher) }}" class="btn btn-secondary">Cancelar</a>
+        <a href="{{ route('teachers.show', $teacher->id) }}" class="btn btn-secondary">Cancelar</a>
     </form>
 @stop

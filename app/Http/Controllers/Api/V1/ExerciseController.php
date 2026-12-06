@@ -8,6 +8,7 @@ use App\Http\Requests\UpdateExerciseRequest;
 use App\Models\ActivityLog;
 use App\Models\Exercise;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
 class ExerciseController extends Controller
@@ -46,8 +47,9 @@ class ExerciseController extends Controller
         return response()->json(['data' => $this->data($exercise->fresh())]);
     }
 
-    public function destroy(Exercise $exercise): JsonResponse
+    public function destroy(Request $request, Exercise $exercise): JsonResponse
     {
+        abort_unless($request->user()->can('manage-exercises'), 403);
         $exercise->update(['active' => false]);
         ActivityLog::record('updated', $exercise, 'Exercício inativado.');
 

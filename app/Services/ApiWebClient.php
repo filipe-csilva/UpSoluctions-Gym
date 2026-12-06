@@ -57,10 +57,6 @@ class ApiWebClient
      */
     private function dispatch(Request $request, string $method, string $path, array $query = [], array $payload = [], array $files = [], bool $json = true, bool $authenticated = true): array
     {
-        if (app()->environment('testing') && mb_strlen((string) config('jwt.secret')) < 32) {
-            config(['jwt.secret' => str_repeat('test-api-secret-', 4)]);
-        }
-
         $headers = [
             'HTTP_ACCEPT' => 'application/json',
             ...($json ? ['CONTENT_TYPE' => 'application/json'] : []),

@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\UserRole;
 use App\Models\Attendance;
 use App\Models\User;
 
@@ -12,7 +13,7 @@ class AttendancePolicy
      */
     public function viewAny(User $user): bool
     {
-        return in_array($user->role?->value, ['admin', 'manager', 'teacher'], true);
+        return in_array($user->role, [UserRole::ADMIN, UserRole::MANAGER, UserRole::TEACHER], true);
     }
 
     /**
@@ -20,9 +21,9 @@ class AttendancePolicy
      */
     public function view(User $user, Attendance $attendance): bool
     {
-        return $user->role?->value === 'admin'
+        return $user->role === UserRole::ADMIN
             || $user->id === $attendance->registered_by
-            || in_array((int) $attendance->unit_id, $user->accessibleUnitIds(), true);
+            || (in_array($user->role, [UserRole::MANAGER, UserRole::TEACHER], true) && in_array((int) $attendance->unit_id, $user->accessibleUnitIds(), true));
     }
 
     /**
@@ -30,7 +31,7 @@ class AttendancePolicy
      */
     public function create(User $user): bool
     {
-        return in_array($user->role?->value, ['admin', 'manager', 'teacher'], true);
+        return in_array($user->role, [UserRole::ADMIN, UserRole::MANAGER, UserRole::TEACHER], true);
     }
 
     /**

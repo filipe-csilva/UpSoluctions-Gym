@@ -2,11 +2,16 @@
 
 namespace App\Models;
 
+use Database\Factories\TeacherProfileFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class TeacherProfile extends Model
 {
+    /** @use HasFactory<TeacherProfileFactory> */
+    use HasFactory;
+
     protected $fillable = ['user_id', 'cpf', 'birth_date', 'phone', 'gender', 'address', 'number', 'neighborhood', 'city', 'state', 'zip_code', 'notes', 'active'];
 
     protected function casts(): array

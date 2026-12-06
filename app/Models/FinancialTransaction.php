@@ -2,11 +2,16 @@
 
 namespace App\Models;
 
+use Database\Factories\FinancialTransactionFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class FinancialTransaction extends Model
 {
+    /** @use HasFactory<FinancialTransactionFactory> */
+    use HasFactory;
+
     protected $fillable = ['enrollment_id', 'student_id', 'unit_id', 'description', 'amount', 'due_date', 'paid_at', 'status', 'payment_method', 'transaction_type', 'cost_classification', 'notes'];
 
     protected function casts(): array

@@ -2,6 +2,20 @@
     @csrf
     @if ($formMethod !== 'POST') @method($formMethod) @endif
     <div class="row g-3">
+        <div class="col-md-12">
+            <label for="unit_id" class="form-label">Unidade{{ $canShareBetweenUnits ? '' : ' *' }}</label>
+            <select id="unit_id" name="unit_id" class="form-select @error('unit_id') is-invalid @enderror" @required(! $canShareBetweenUnits)>
+                @if ($canShareBetweenUnits)
+                    <option value="">Todas as unidades</option>
+                @else
+                    <option value="">Selecione</option>
+                @endif
+                @foreach ($units as $unit)
+                    <option value="{{ $unit->id }}" @selected((string) old('unit_id', $plan->unit_id) === (string) $unit->id)>{{ $unit->name }}</option>
+                @endforeach
+            </select>
+            @error('unit_id')<div class="invalid-feedback">{{ $message }}</div>@enderror
+        </div>
         <div class="col-md-8"><label for="name" class="form-label">Nome *</label><input id="name" name="name" class="form-control" value="{{ old('name', $plan->name) }}" required></div>
         <div class="col-md-4"><label for="active" class="form-label">Status *</label><select id="active" name="active" class="form-select"><option value="1" @selected(old('active', $plan->active))>Ativo</option><option value="0" @selected(! old('active', $plan->active))>Inativo</option></select></div>
         <div class="col-md-4"><label for="duration_months" class="form-label">Duração em meses *</label><input id="duration_months" name="duration_months" type="number" min="1" max="120" class="form-control" value="{{ old('duration_months', $plan->duration_months) }}" required></div>

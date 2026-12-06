@@ -12,11 +12,13 @@
                 <a href="{{ route('attendances.student-history', $student) }}" class="btn btn-outline-info"><i class="bi bi-calendar-check"></i> Frequência</a>
                 <a href="{{ route('assessments.history', $student) }}" class="btn btn-outline-info"><i class="bi bi-graph-up"></i> Avaliações</a>
                 <a href="{{ route('workout-plans.student-history', $student) }}" class="btn btn-outline-info"><i class="bi bi-clipboard2-pulse"></i> Treinos</a>
-                <form method="POST" action="{{ route('students.destroy', $student) }}" onsubmit="return confirm('Deseja excluir este aluno?')">
-                    @csrf
-                    @method('DELETE')
-                    <button type="submit" class="btn btn-danger" title="Excluir aluno"><i class="bi bi-trash"></i> Excluir</button>
-                </form>
+                @can('delete-students')
+                    <form method="POST" action="{{ route('students.destroy', $student) }}" onsubmit="return confirm('Deseja excluir este aluno?')">
+                        @csrf
+                        @method('DELETE')
+                        <button type="submit" class="btn btn-danger" title="Excluir aluno"><i class="bi bi-trash"></i> Excluir</button>
+                    </form>
+                @endcan
             </div>
         @endif
     </div>

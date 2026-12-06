@@ -18,9 +18,11 @@
             <dt class="col-sm-3">Logo</dt><dd class="col-sm-9"><img src="{{ $unit->logo_url }}" alt="Logo da unidade" style="max-width: 240px; max-height: 72px; object-fit: contain;"></dd>
         @endif
     </dl></div></div>
-    <form method="POST" action="{{ route('units.destroy', ['unit' => $unit->id]) }}" onsubmit="return confirm('Deseja excluir esta unidade?')">
-        @csrf @method('DELETE')
-        <a href="{{ route('units.index') }}" class="btn btn-secondary">Voltar</a>
-        <button class="btn btn-danger">Excluir</button>
-    </form>
+    <a href="{{ route('units.index') }}" class="btn btn-secondary">Voltar</a>
+    @can('view-units')
+        <form class="d-inline" method="POST" action="{{ route('units.destroy', ['unit' => $unit->id]) }}" onsubmit="return confirm('Deseja excluir esta unidade?')">
+            @csrf @method('DELETE')
+            <button class="btn btn-danger">Excluir</button>
+        </form>
+    @endcan
 @stop

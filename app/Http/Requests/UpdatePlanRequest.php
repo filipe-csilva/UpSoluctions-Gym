@@ -25,7 +25,8 @@ class UpdatePlanRequest extends FormRequest
         $plan = $this->route('plan');
 
         return [
-            'name' => ['required', 'string', 'max:100', Rule::unique('plans', 'name')->ignore($plan)],
+            'unit_id' => ['nullable', 'integer', 'exists:units,id'],
+            'name' => ['required', 'string', 'max:100', Rule::unique('plans', 'name')->ignore($plan)->where(fn ($query) => $this->filled('unit_id') ? $query->where('unit_id', $this->integer('unit_id')) : $query->whereNull('unit_id'))],
             'description' => ['nullable', 'string'],
             'duration_months' => ['required', 'integer', 'min:1', 'max:120'],
             'installments' => ['required', 'integer', 'min:1', 'max:120'],

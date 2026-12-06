@@ -23,7 +23,8 @@ class StorePlanRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:100', 'unique:plans,name'],
+            'unit_id' => ['nullable', 'integer', 'exists:units,id'],
+            'name' => ['required', 'string', 'max:100', Rule::unique('plans', 'name')->where(fn ($query) => $this->filled('unit_id') ? $query->where('unit_id', $this->integer('unit_id')) : $query->whereNull('unit_id'))],
             'description' => ['nullable', 'string'],
             'duration_months' => ['required', 'integer', 'min:1', 'max:120'],
             'installments' => ['required', 'integer', 'min:1', 'max:120'],
