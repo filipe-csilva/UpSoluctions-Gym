@@ -10,14 +10,23 @@ use Illuminate\Support\Facades\Storage;
 class BrandingService
 {
     /**
+     * Branding already resolved in the current request, keyed by user id (0 for guests).
+     *
+     * @var array<int, array<string, mixed>>
+     */
+    private array $resolvedForUsers = [];
+
+    /**
+     * @var array<string, mixed>|null
+     */
+    private ?array $settings = null;
+
+    /**
      * @return array<string, mixed>
      */
     public function forUser(?User $user): array
     {
-        $settings = GeneralSetting::values();
-        $unit = $user?->loadMissing('unit')->unit;
-
-        return $this->forUnit($unit, $settings);
+        return $this->resolvedForUsers[(int) $user?->getKey()] ??= $this->forUnit($user?->loadMissing('unit')->unit);
     }
 
     /**
@@ -26,7 +35,7 @@ class BrandingService
      */
     public function forUnit(?Unit $unit, ?array $settings = null): array
     {
-        $settings ??= GeneralSetting::values();
+        $settings ??= $this->settings ??= GeneralSetting::values();
         $logoPath = filled($unit?->logo_path) ? $unit->logo_path : ($settings['brand_logo_path'] ?? null);
         $faviconPath = filled($unit?->favicon_path) ? $unit->favicon_path : ($settings['favicon_path'] ?? null);
 

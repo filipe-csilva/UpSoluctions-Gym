@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Http\Middleware\ApiJwtMiddleware;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -76,6 +77,9 @@ class ApiWebClient
             $headers,
             $json && $payload !== [] ? json_encode($payload, JSON_THROW_ON_ERROR) : null,
         );
+        if ($authenticated) {
+            $apiRequest->attributes->set(ApiJwtMiddleware::INTERNAL_USER_ATTRIBUTE, $request->user());
+        }
 
         $originalRequest = app('request');
         try {

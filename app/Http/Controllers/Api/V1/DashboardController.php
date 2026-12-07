@@ -53,16 +53,24 @@ class DashboardController extends Controller
             ];
         })->values()->all();
 
-        $financialEvolution = collect(range($financialInterval['count'] - 1, 0))->map(function (int $stepsAgo) use ($financialInterval, $isManager, $unitIds): array {
-            $date = $financialInterval['step'] === 'day' ? today()->subDays($stepsAgo) : now()->subMonths($stepsAgo);
-            $start = $financialInterval['step'] === 'day' ? $date->copy()->startOfDay() : $date->copy()->startOfMonth();
-            $end = $financialInterval['step'] === 'day' ? $date->copy()->endOfDay() : $date->copy()->endOfMonth();
-            $query = FinancialTransaction::query()->where('status', 'paid')->whereBetween('paid_at', [$start, $end])->when($isManager, fn ($builder) => $builder->whereIn('unit_id', $unitIds));
+        $isDaily = $financialInterval['step'] === 'day';
+        $bucketFormat = $isDaily ? 'Y-m-d' : 'Y-m';
+        $evolutionStart = $isDaily ? today()->subDays($financialInterval['count'] - 1)->startOfDay() : now()->subMonthsNoOverflow($financialInterval['count'] - 1)->startOfMonth();
+        $evolutionEnd = $isDaily ? today()->endOfDay() : now()->endOfMonth();
+        $paidByBucket = FinancialTransaction::query()
+            ->where('status', 'paid')
+            ->whereBetween('paid_at', [$evolutionStart, $evolutionEnd])
+            ->when($isManager, fn ($builder) => $builder->whereIn('unit_id', $unitIds))
+            ->get(['paid_at', 'transaction_type', 'amount'])
+            ->groupBy(fn (FinancialTransaction $transaction): string => $transaction->paid_at->format($bucketFormat));
+        $financialEvolution = collect(range($financialInterval['count'] - 1, 0))->map(function (int $stepsAgo) use ($isDaily, $bucketFormat, $paidByBucket): array {
+            $date = $isDaily ? today()->subDays($stepsAgo) : now()->subMonthsNoOverflow($stepsAgo);
+            $bucket = $paidByBucket->get($date->format($bucketFormat), collect());
 
             return [
-                'label' => $financialInterval['step'] === 'day' ? $date->format('d/m') : $date->translatedFormat('M/y'),
-                'revenue' => (float) (clone $query)->where('transaction_type', 'income')->sum('amount'),
-                'expenses' => (float) (clone $query)->where('transaction_type', 'expense')->sum('amount'),
+                'label' => $isDaily ? $date->format('d/m') : $date->translatedFormat('M/y'),
+                'revenue' => (float) $bucket->where('transaction_type', 'income')->sum('amount'),
+                'expenses' => (float) $bucket->where('transaction_type', 'expense')->sum('amount'),
             ];
         })->values()->all();
 
@@ -72,10 +80,16 @@ class DashboardController extends Controller
 
         $periodStart = $financialInterval['step'] === 'day' ? today()->subDays($financialInterval['count'] - 1)->startOfDay() : now()->subMonths($financialInterval['count'] - 1)->startOfMonth();
         $periodQuery = FinancialTransaction::query()->where('status', 'paid')->whereBetween('paid_at', [$periodStart, now()->endOfDay()])->when($isManager, fn ($query) => $query->whereIn('unit_id', $unitIds));
-        $periodRevenue = (float) (clone $periodQuery)->where('transaction_type', 'income')->sum('amount');
-        $periodExpenses = (float) (clone $periodQuery)->where('transaction_type', 'expense')->sum('amount');
-        $fixedExpenses = (float) (clone $periodQuery)->where('transaction_type', 'expense')->where('cost_classification', 'fixed')->sum('amount');
-        $variableExpenses = (float) (clone $periodQuery)->where('transaction_type', 'expense')->where('cost_classification', 'variable')->sum('amount');
+        $periodTotals = $periodQuery->toBase()->selectRaw(
+            "sum(case when transaction_type = 'income' then amount else 0 end) as revenue,
+            sum(case when transaction_type = 'expense' then amount else 0 end) as expenses,
+            sum(case when transaction_type = 'expense' and cost_classification = 'fixed' then amount else 0 end) as fixed_expenses,
+            sum(case when transaction_type = 'expense' and cost_classification = 'variable' then amount else 0 end) as variable_expenses"
+        )->first();
+        $periodRevenue = (float) ($periodTotals->revenue ?? 0);
+        $periodExpenses = (float) ($periodTotals->expenses ?? 0);
+        $fixedExpenses = (float) ($periodTotals->fixed_expenses ?? 0);
+        $variableExpenses = (float) ($periodTotals->variable_expenses ?? 0);
         $margin = $periodRevenue > 0 ? max(0, ($periodRevenue - $variableExpenses) / $periodRevenue) : 1.0;
         $upcoming = fn (string $type, int $limit): array => FinancialTransaction::query()->with('student.user')->where('transaction_type', $type)->where('status', 'pending')->whereDate('due_date', '>=', today())
             ->when($isManager, fn ($query) => $query->whereIn('unit_id', $unitIds))->orderBy('due_date')->limit($limit)->get()->map(fn (FinancialTransaction $transaction): array => $this->transactionData($transaction))->all();

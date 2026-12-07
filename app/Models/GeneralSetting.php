@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\BrandingService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
 
@@ -48,6 +49,7 @@ class GeneralSetting extends Model
     public static function clearCache(): void
     {
         Cache::forget('general_settings.values');
+        app()->forgetInstance(BrandingService::class);
     }
 
     public static function valueFor(string $key, mixed $default = null): mixed

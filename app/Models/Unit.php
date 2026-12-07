@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\BrandingService;
 use Database\Factories\UnitFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -14,6 +15,14 @@ class Unit extends Model
 {
     /** @use HasFactory<UnitFactory> */
     use HasFactory;
+
+    /**
+     * Unit logos and favicons are part of the branding memoized for the request.
+     */
+    protected static function booted(): void
+    {
+        static::saved(static fn (): mixed => app()->forgetInstance(BrandingService::class));
+    }
 
     public function managers(): BelongsToMany
     {

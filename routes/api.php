@@ -28,7 +28,7 @@ Route::prefix('v1')->group(function (): void {
     Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:6,1');
     Route::post('/auth/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:6,1');
 
-    Route::middleware('auth.jwt')->group(function (): void {
+    Route::middleware(['auth.jwt', 'throttle:api'])->group(function (): void {
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::post('/auth/confirm-password', [AuthController::class, 'confirmPassword']);

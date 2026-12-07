@@ -19,6 +19,7 @@ class WorkoutPlanController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
+        abort_unless(in_array($user->role, [UserRole::ADMIN, UserRole::MANAGER, UserRole::TEACHER, UserRole::STUDENT], true), 403);
         $plans = WorkoutPlan::query()
             ->with(['student.user:id,name', 'teacher:id,name'])
             ->when($user->role === UserRole::STUDENT, fn ($query) => $query->where('student_id', $user->studentProfile?->id))
@@ -36,6 +37,7 @@ class WorkoutPlanController extends Controller
     public function options(Request $request): JsonResponse
     {
         $user = $request->user();
+        abort_unless(in_array($user->role, [UserRole::ADMIN, UserRole::MANAGER, UserRole::TEACHER], true), 403);
         $students = StudentProfile::query()->with('user')->whereHas('user', function ($query) use ($user): void {
             $query->where('active', true)
                 ->when($user->role === UserRole::TEACHER, fn ($scope) => $scope->where('unit_id', $user->unit_id))

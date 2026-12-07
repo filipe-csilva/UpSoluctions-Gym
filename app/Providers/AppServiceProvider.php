@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Enums\UserRole;
+use App\Http\Middleware\ApiJwtMiddleware;
 use App\Models\Attendance;
 use App\Models\Enrollment;
 use App\Models\Plan;
@@ -17,8 +18,11 @@ use App\Policies\TeacherPolicy;
 use App\Policies\UserPolicy;
 use App\Services\BrandingService;
 use Closure;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\View\View as ViewInstance;
@@ -30,7 +34,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->scoped(BrandingService::class);
     }
 
     /**
@@ -61,6 +65,10 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(User::class, UserPolicy::class);
 
         $this->defineGates();
+
+        RateLimiter::for('api', static fn (Request $request): Limit => $request->attributes->has(ApiJwtMiddleware::INTERNAL_USER_ATTRIBUTE)
+            ? Limit::none()
+            : Limit::perMinute(120)->by($request->user()?->getKey() ?: $request->ip()));
     }
 
     /**

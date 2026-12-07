@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StorePhysicalAssessmentRequest;
 use App\Models\ActivityLog;
@@ -11,15 +12,17 @@ use App\Models\User;
 use App\Notifications\PhysicalAssessmentCreated;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class PhysicalAssessmentController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
+        abort_unless(in_array($user->role, [UserRole::ADMIN, UserRole::MANAGER, UserRole::TEACHER, UserRole::STUDENT], true), 403);
         $items = PhysicalAssessment::query()->with(['student.user', 'teacher'])
-            ->when($user->role?->value === 'teacher', fn ($query) => $query->whereHas('student.user', fn ($studentQuery) => $studentQuery->whereIn('unit_id', $user->accessibleUnitIds())))
-            ->when($user->role?->value === 'student', fn ($query) => $query->where('student_id', $user->studentProfile?->id))
+            ->when($this->isUnitScoped($user), fn ($query) => $query->whereHas('student.user', fn ($studentQuery) => $studentQuery->whereIn('unit_id', $user->accessibleUnitIds())))
+            ->when($user->role === UserRole::STUDENT, fn ($query) => $query->where('student_id', $user->studentProfile?->id))
             ->when($request->filled('student_id'), fn ($query) => $query->where('student_id', $request->integer('student_id')))
             ->latest('assessment_date')->paginate(15)->withQueryString();
 
@@ -28,16 +31,31 @@ class PhysicalAssessmentController extends Controller
 
     public function options(Request $request): JsonResponse
     {
-        abort_unless(in_array($request->user()->role?->value, ['admin', 'manager', 'teacher'], true), 403);
-        $students = StudentProfile::query()->with('user')->when($request->user()->role?->value === 'teacher', fn ($query) => $query->whereHas('user', fn ($studentQuery) => $studentQuery->whereIn('unit_id', $request->user()->accessibleUnitIds())))->get();
+        $user = $request->user();
+        abort_unless($this->isStaff($user), 403);
+        $unitScoped = $this->isUnitScoped($user);
+        $students = StudentProfile::query()->with('user')->when($unitScoped, fn ($query) => $query->whereHas('user', fn ($studentQuery) => $studentQuery->whereIn('unit_id', $user->accessibleUnitIds())))->get();
+        $teachers = User::query()->where('role', UserRole::TEACHER->value)->where('active', true)->when($unitScoped, fn ($query) => $query->whereIn('unit_id', $user->accessibleUnitIds()))->orderBy('name')->get(['id', 'name']);
 
-        return response()->json(['data' => ['students' => $students->map(fn (StudentProfile $student): array => ['id' => $student->id, 'name' => $student->user?->name]), 'teachers' => User::query()->where('role', 'teacher')->where('active', true)->get(['id', 'name'])]]);
+        return response()->json(['data' => ['students' => $students->map(fn (StudentProfile $student): array => ['id' => $student->id, 'name' => $student->user?->name]), 'teachers' => $teachers]]);
     }
 
     public function store(StorePhysicalAssessmentRequest $request): JsonResponse
     {
+        $user = $request->user();
+        abort_unless($this->isStaff($user), 403);
         $data = $request->validated();
-        abort_unless(in_array($request->user()->role?->value, ['admin', 'manager', 'teacher'], true), 403);
+        $student = StudentProfile::query()->with('user')->findOrFail($data['student_id']);
+        $this->authorizeStudent($request, $student);
+        if ($user->role === UserRole::TEACHER) {
+            $data['teacher_id'] = $user->id;
+        } else {
+            $teacher = User::query()->whereKey($data['teacher_id'])->where('role', UserRole::TEACHER->value)->where('active', true)->first();
+            if ($teacher === null) {
+                throw ValidationException::withMessages(['teacher_id' => 'Selecione um instrutor ativo.']);
+            }
+            abort_unless($user->role === UserRole::ADMIN || in_array((int) $teacher->unit_id, $user->accessibleUnitIds(), true), 403);
+        }
         if (empty($data['bmi'])) {
             $data['bmi'] = round($data['weight'] / ($data['height'] ** 2), 2);
         }
@@ -71,7 +89,27 @@ class PhysicalAssessmentController extends Controller
 
     private function authorizeStudent(Request $request, StudentProfile $student): void
     {
-        abort_unless($request->user()->role?->value !== 'teacher' || $student->load('user')->user?->unit_id && in_array((int) $student->user->unit_id, $request->user()->accessibleUnitIds(), true), 403);
-        abort_unless($request->user()->role?->value !== 'student' || $request->user()->studentProfile?->id === $student->id, 403);
+        $user = $request->user();
+        $student->loadMissing('user');
+
+        abort_unless(
+            $user->role === UserRole::ADMIN
+            || ($user->role === UserRole::STUDENT && (int) $student->user_id === (int) $user->id)
+            || ($this->isUnitScoped($user) && in_array((int) $student->user?->unit_id, $user->accessibleUnitIds(), true)),
+            403,
+        );
+    }
+
+    private function isStaff(User $user): bool
+    {
+        return in_array($user->role, [UserRole::ADMIN, UserRole::MANAGER, UserRole::TEACHER], true);
+    }
+
+    /**
+     * Managers and teachers only reach the assessments of students from their units.
+     */
+    private function isUnitScoped(User $user): bool
+    {
+        return in_array($user->role, [UserRole::MANAGER, UserRole::TEACHER], true);
     }
 }

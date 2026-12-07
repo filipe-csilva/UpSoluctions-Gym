@@ -13,6 +13,7 @@ use App\Models\Enrollment;
 use App\Models\FinancialTransaction;
 use App\Models\GeneralSetting;
 use App\Models\Unit;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -22,7 +23,7 @@ class FinancialTransactionController extends Controller
     {
         $this->authorizeManagement($request);
 
-        return response()->json(['data' => ['units' => Unit::query()->where('active', true)->when($request->user()->role === UserRole::MANAGER, fn ($query) => $query->whereIn('id', $request->user()->accessibleUnitIds()))->orderBy('name')->get(['id', 'name']), 'enrollments' => Enrollment::query()->with(['student.user', 'plan'])->where('status', 'active')->when($request->user()->role === UserRole::MANAGER, fn ($query) => $query->whereIn('unit_id', $request->user()->accessibleUnitIds()))->get()->map(fn (Enrollment $enrollment): array => ['id' => $enrollment->id, 'student' => $enrollment->student?->user?->name, 'plan' => $enrollment->plan?->name, 'unit_id' => $enrollment->unit_id])]]);
+        return response()->json(['data' => ['units' => Unit::query()->where('active', true)->when($this->isUnitScoped($request->user()), fn ($query) => $query->whereIn('id', $request->user()->accessibleUnitIds()))->orderBy('name')->get(['id', 'name']), 'enrollments' => Enrollment::query()->with(['student.user', 'plan'])->where('status', 'active')->when($this->isUnitScoped($request->user()), fn ($query) => $query->whereIn('unit_id', $request->user()->accessibleUnitIds()))->get()->map(fn (Enrollment $enrollment): array => ['id' => $enrollment->id, 'student' => $enrollment->student?->user?->name, 'plan' => $enrollment->plan?->name, 'unit_id' => $enrollment->unit_id])]]);
     }
 
     public function show(Request $request, FinancialTransaction $financial): JsonResponse
@@ -37,7 +38,7 @@ class FinancialTransactionController extends Controller
         $this->authorizeManagement($request);
         $from = $request->date('from')?->startOfDay() ?? today()->startOfDay();
         $to = $request->date('to')?->endOfDay() ?? today()->endOfDay();
-        $movements = FinancialTransaction::query()->with(['student.user', 'unit'])->where('status', 'paid')->whereNotNull('paid_at')->whereBetween('paid_at', [$from, $to])->when($request->user()->role === UserRole::MANAGER, fn ($query) => $query->whereIn('unit_id', $request->user()->accessibleUnitIds()))->latest('paid_at')->get();
+        $movements = FinancialTransaction::query()->with(['student.user', 'unit'])->where('status', 'paid')->whereNotNull('paid_at')->whereBetween('paid_at', [$from, $to])->when($this->isUnitScoped($request->user()), fn ($query) => $query->whereIn('unit_id', $request->user()->accessibleUnitIds()))->latest('paid_at')->get();
         $dailySummary = [];
         for ($cursor = $from->copy()->startOfDay(); $cursor->lte($to); $cursor->addDay()) {
             $day = $movements->filter(fn (FinancialTransaction $transaction): bool => $transaction->paid_at?->toDateString() === $cursor->toDateString());
@@ -68,10 +69,11 @@ class FinancialTransactionController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
+        abort_unless(in_array($user->role, [UserRole::ADMIN, UserRole::MANAGER, UserRole::FINANCIAL, UserRole::STUDENT], true), 403);
         $baseQuery = FinancialTransaction::query()
             ->with(['student.user:id,name', 'unit:id,name'])
             ->when($user->role === UserRole::STUDENT, fn ($query) => $query->where('student_id', $user->studentProfile?->id))
-            ->when($user->role === UserRole::MANAGER, fn ($query) => $query->whereIn('unit_id', $user->accessibleUnitIds()))
+            ->when($this->isUnitScoped($user), fn ($query) => $query->whereIn('unit_id', $user->accessibleUnitIds()))
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')->toString()))
             ->when($request->filled('type'), fn ($query) => $query->where('transaction_type', $request->string('type')->toString()))
             ->when($request->filled('search'), function ($query) use ($request): void {
@@ -181,12 +183,21 @@ class FinancialTransactionController extends Controller
             return;
         }
 
+        $this->authorizeManagement($request);
         $this->authorizeUnit($request, $financial->unit_id);
     }
 
+    /**
+     * Managers and financial staff only handle the transactions of their units; transactions without a unit belong to the administrator.
+     */
     private function authorizeUnit(Request $request, ?int $unitId): void
     {
         $user = $request->user();
-        abort_unless($unitId === null || $user->role === UserRole::ADMIN || ($user->role === UserRole::MANAGER && in_array($unitId, $user->accessibleUnitIds(), true)) || ($user->role === UserRole::FINANCIAL && (int) $user->unit_id === $unitId), 403);
+        abort_unless($user->role === UserRole::ADMIN || ($unitId !== null && $this->isUnitScoped($user) && in_array((int) $unitId, $user->accessibleUnitIds(), true)), 403);
+    }
+
+    private function isUnitScoped(User $user): bool
+    {
+        return in_array($user->role, [UserRole::MANAGER, UserRole::FINANCIAL], true);
     }
 }

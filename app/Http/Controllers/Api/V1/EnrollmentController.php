@@ -73,7 +73,7 @@ class EnrollmentController extends Controller
 
             return $enrollment;
         });
-        $studentAccessService->syncStudentStatuses();
+        $studentAccessService->syncStudentStatuses([(int) $enrollment->student_id]);
         ActivityLog::record('created', $enrollment, 'Matrícula criada.');
 
         return response()->json(['data' => $this->data($enrollment->load(['student.user', 'plan', 'unit', 'financialTransactions']))], 201);
@@ -83,7 +83,7 @@ class EnrollmentController extends Controller
     {
         abort_unless($request->user()->can('update', $enrollment), 403);
         $enrollment->update($this->calculated($request->validated(), (int) $enrollment->unit_id));
-        $studentAccessService->syncStudentStatuses();
+        $studentAccessService->syncStudentStatuses([(int) $enrollment->student_id]);
         ActivityLog::record('updated', $enrollment, 'Matrícula atualizada.');
 
         return response()->json(['data' => $this->data($enrollment->fresh()->load(['student.user', 'plan', 'unit', 'financialTransactions']))]);
@@ -93,7 +93,7 @@ class EnrollmentController extends Controller
     {
         abort_unless($request->user()->can('delete', $enrollment), 403);
         $enrollment->update(['status' => 'cancelled']);
-        $studentAccessService->syncStudentStatuses();
+        $studentAccessService->syncStudentStatuses([(int) $enrollment->student_id]);
         ActivityLog::record('updated', $enrollment, 'Matrícula cancelada.');
 
         return response()->json(['message' => 'Matrícula cancelada com sucesso.']);
